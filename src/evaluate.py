@@ -95,7 +95,7 @@ def oof_classification_report(y_true, oof_proba, threshold: float = 0.5) -> str:
     y_pred = (oof_proba >= threshold).astype(int)
     cm = pd.DataFrame(confusion_matrix(y_true, y_pred), index=["true 0", "true 1"],
                       columns=["predicted 0", "predicted 1"])
-    return (f"Out-of-fold predictions, development set (threshold {threshold}):\n\n"
+    return (f"Classification evaluation (threshold {threshold}):\n\n"
             f"{cm.to_string()}\n\n{classification_report(y_true, y_pred, zero_division=0)}")
 
 

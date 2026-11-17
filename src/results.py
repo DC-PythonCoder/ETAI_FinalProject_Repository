@@ -37,8 +37,12 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
         f"random_state={cv.get('random_state')}\n"
         f"Metrics: {cv['metrics']}  selection metric: {cv['selection_metric']}\n"
         f"Tuning: {tuning_line}\n"
-        f"Locked test set: size={config['test_set']['size']}  "
-        f"random_state={config['test_set']['random_state']}  (not evaluated)\n"
+        # The internal holdout is now evaluated by main_classification.py, 
+        # and it is selected chronologically rather than randomly.
+        f"Internal chronological holdout: "
+        f"size={config['test_set']['size']}, "
+        f"gap_days={config['test_set']['gap_days']} "
+        f"(evaluated after model selection)\n"
         + "=" * 60 + "\n\n"
     )
 

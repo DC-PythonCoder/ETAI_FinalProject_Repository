@@ -73,8 +73,14 @@ def tune_pipeline(pipeline, X, y, cv, scorer: str, search_space: dict, n_trials:
     return best_pipeline, study
 
 
-def nested_cross_validate(pipeline, X, y, outer_cv, inner_cv, scorers: dict, selection_metric: str,
-                          search_space: dict, n_trials: int, random_state: int, n_jobs: int = 1):
+def nested_cross_validate(
+    pipeline, X, y, outer_cv, inner_cv,
+    scorers: dict, selection_metric: str,
+    search_space: dict, n_trials: int,
+    random_state: int,
+    task: str = "classification",
+    n_jobs: int = 1
+):
     """
     Honest estimate of the tuning procedure. For every outer fold: tune on the outer-training
     rows (`tune_pipeline` with `inner_cv`), refit the best pipeline on them, and score it on

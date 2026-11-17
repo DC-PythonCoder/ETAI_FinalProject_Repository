@@ -80,33 +80,86 @@ def _canonicalize_categories(df: pd.DataFrame, columns_and_maps: dict, placehold
     return out
 
 
+
 def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     """
-    Applies this week's diagnosis: category cleanup, domain-rule/placeholder -> NaN
-    conversion, de-duplication, and redundant-column removal. Target-agnostic -- safe
-    to call on label-free inference data, since none of this depends on a target column.
-    """
+Apply deterministic cleaning without removing rows. This implements the EDA cleaning decisions:
+1. Convert purchase dates to proper datetimes.
+2. Normalize categorical missing values.
+3. Replace invalid negative historical quantities using the configured validity rules.
+4. Optionally replace confirmed sentinel values.
+5. Reconstruct missing historical mean purchase values where possible.
+"""
+
     out = df.copy()
-    placeholder_tokens = set(diagnostics_config.get("placeholder_tokens", []))
 
-    # numeric columns that load as text purely because of a placeholder token
-    for col in diagnostics_config.get("numeric_text_columns", []):
+    # Purchase dates
+    if "purchase_date" in out.columns:
+        out["purchase_date"] = pd.to_datetime(
+            out["purchase_date"], errors="coerce"
+        )
+
+    # Categorical missing values and whitespace
+    tokens = {
+        str(v).strip().lower()
+        for v in diagnostics_config.get("placeholder_tokens", [])
+    }
+
+    for col in diagnostics_config.get("categorical_features", []):
+        if col not in out.columns:
+            continue
+
+        values = out[col].astype("string").str.strip()
+        values = values.mask(
+            values.str.lower().isin(tokens) | values.eq("")
+        )
+
+        out[col] = values.astype(object).where(
+            values.notna(), np.nan
+        )
+
+    # Invalid numerical values
+    flag_invalid_values(
+        out, diagnostics_config.get("validity_rules", {})
+    )
+
+    # Optional confirmed placeholder replacement
+    for col in diagnostics_config.get("sentinel_columns", []):
         if col in out.columns:
-            out[col] = pd.to_numeric(out[col].replace(list(placeholder_tokens), np.nan), errors="coerce")
+            out[col] = out[col].replace(
+                diagnostics_config.get("sentinel_values", []),
+                np.nan,
+            )
 
-    flag_invalid_values(out, diagnostics_config.get("validity_rules", {}))
+    # Reconstruct missing historical means using prior information
+    if (
+        diagnostics_config.get("repair_prior_mean", False)
+        and {
+            "prior_purchase_count",
+            "prior_total_spend",
+            "prior_mean_purchase_value",
+        }.issubset(out.columns)
+    ):
+        count = out["prior_purchase_count"]
+        total = out["prior_total_spend"]
 
-    out = _canonicalize_categories(out, diagnostics_config.get("canonical_categories", {}), placeholder_tokens)
+        valid = count.gt(0) & total.ge(0)
+        calculated = (total / count.where(valid)).where(valid)
 
-    out = out.drop_duplicates()
-    id_column = diagnostics_config.get("id_column")
-    if id_column and id_column in out.columns:
-        out = out.drop_duplicates(subset=id_column, keep="first")
-
-    columns_to_drop = [c for c in diagnostics_config.get("redundant_columns", []) if c in out.columns]
-    out = out.drop(columns=columns_to_drop)
+        out["prior_mean_purchase_value"] = (
+            out["prior_mean_purchase_value"].fillna(calculated)
+        )
 
     return out
+
+
+def drop_invalid_training_rows(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
+    """Remove purchases missing essential training information.
+    It removes the 65 incomplete training records."""
+
+    required = diagnostics_config["training_required"]
+
+    return df.dropna(subset=required).copy()
 
 
 def drop_duplicate_rows(df: pd.DataFrame, id_column: str = None) -> pd.DataFrame:
@@ -160,26 +213,65 @@ def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def split_features_target(df: pd.DataFrame, data_config: dict, mnar_indicator_sources: list):
-    """
-    Returns (X, y, extras). `y` is `None` and `extras` has no target column when called
-    on label-free inference data -- nothing downstream requires the target to be present.
-    """
+
+def split_features_target_class(
+    df: pd.DataFrame,
+    data_config: dict,
+    preprocessing_config: dict,
+):
+    """Return modelling features, target, and purchase metadata. Now:
+- X contains only the configured numerical, categorical, and missingness-indicator features.
+- y is repeat_purchase_90d during training and None during test prediction.
+- extras contains purchase IDs, customer IDs, and dates, used for holdout management.
+The other target for regression, spend_next_90d, is never included in X."""
+
+    # Create missingness indicators before fitted imputation
+    sources = preprocessing_config.get(
+        "missing_indicator_sources", []
+    )
+
+    out = add_missingness_indicators(df, sources)
+
+    # Use exactly the features defined in config
+    numeric = preprocessing_config["numeric_features"]
+    categorical = preprocessing_config["categorical_features"]
+    indicators = [
+        f"{col}_was_missing" for col in sources
+    ]
+
+    feature_cols = numeric + categorical + indicators
+
+    # Prevent target leakage
+    forbidden = {
+        "ID",
+        "customer_id",
+        "purchase_date",
+        "repeat_purchase_90d",
+        "spend_next_90d",
+    }
+
+    if forbidden.intersection(feature_cols):
+        raise ValueError("Identifiers or targets cannot be model features.")
+
+    if len(feature_cols) != len(set(feature_cols)):
+        raise ValueError("Duplicate feature in preprocessing configuration.")
+
+    missing = [col for col in feature_cols if col not in out.columns]
+    if missing:
+        raise ValueError(f"Missing modelling columns: {missing}")
+
+    X = out[feature_cols].copy()
+
     target = data_config["target"]
-    sensitive_attr = data_config["sensitive_attr"]
-    drop_columns = data_config.get("drop_columns", [])
+    y = out[target].copy() if target in out.columns else None
 
-    df = add_missingness_indicators(df, mnar_indicator_sources)
-    df = add_engineered_features(df)
-    y = df[target] if target in df.columns else None
+    extras = out[
+        [c for c in ["ID", "customer_id", "purchase_date"]
+         if c in out.columns]
+    ].copy()
 
-    extras_cols = [c for c in [sensitive_attr, "score_text"] if c in df.columns]
-    extras = df[extras_cols].copy() if extras_cols else None
-
-    always_drop = set(drop_columns) | {target, sensitive_attr}
-    feature_cols = [c for c in df.columns if c not in always_drop]
-    X = df[feature_cols]
     return X, y, extras
+
 
 
 from sklearn.model_selection import StratifiedKFold, train_test_split
@@ -214,7 +306,7 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
     scaler_name = preprocessing_config["scaler"]
     numeric_features = preprocessing_config["numeric_features"]
     categorical_features = preprocessing_config["categorical_features"]
-    mnar_indicator_sources = preprocessing_config.get("mnar_indicator_sources", [])
+    mnar_indicator_sources = preprocessing_config.get("missing_indicator_sources", [])
     imputation = preprocessing_config.get("imputation", {})
 
     scaler_factory = _SCALERS[scaler_name]
@@ -222,11 +314,14 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
     encoder = _ENCODERS[encoder_name](preprocessing_config.get("random_state"))
 
     numeric_pipeline = Pipeline([
-        ("impute", SimpleImputer(strategy=imputation.get("numeric_strategy", "median"))),
+        ("impute", SimpleImputer(strategy=imputation.get("numeric_strategy", "median"), 
+                                 keep_empty_features=True)), #This protects against columns 
+                                 #disappearing when a feature happens to be entirely missing in a training fold.
         ("scale", scaler),
     ])
     categorical_pipeline = Pipeline([
-        ("impute", SimpleImputer(strategy=imputation.get("categorical_strategy", "most_frequent"))),
+        ("impute", SimpleImputer(strategy=imputation.get("categorical_strategy", "most_frequent"), 
+                                 keep_empty_features=True)),
         ("encode", encoder),
     ])
 
@@ -254,6 +349,34 @@ def split_dev_test(X, y, extras, test_size: float, random_state: int):
         X, y, extras, test_size=test_size, random_state=random_state, stratify=y
     )
     return X_dev, X_test, y_dev, y_test, extras_dev, extras_test
+
+
+
+def chronological_holdout_class(df, size, gap_days):
+    """Split dated purchases into earlier development and later holdout.
+    With gap_days: 0, no 90-day gap is introduced. The function only reserves 
+    the most recent purchases for the internal holdout."""
+
+    ordered = df.sort_values(
+        "purchase_date", kind="stable"
+    ).copy()
+
+    split_idx = int(len(ordered) * (1 - size))
+    cutoff = ordered.iloc[split_idx]["purchase_date"]
+
+    dev = ordered.loc[
+        ordered["purchase_date"]
+        < cutoff - pd.Timedelta(days=gap_days)
+    ].copy()
+
+    holdout = ordered.loc[
+        ordered["purchase_date"] >= cutoff
+    ].copy()
+
+    if dev.empty or holdout.empty:
+        raise ValueError("Empty development or holdout set.")
+
+    return dev, holdout, cutoff
 
 
 
