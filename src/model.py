@@ -1,5 +1,22 @@
 """Model construction."""
 """Model construction: the model alone (`build_model`) and preprocessing + model (`build_pipeline`)."""
+import numpy as np
+
+from sklearn.tree import DecisionTreeRegressor
+from sklearn.linear_model import Ridge
+from sklearn.dummy import DummyRegressor
+from sklearn.feature_selection import f_regression
+from sklearn.compose import TransformedTargetRegressor
+
+from sklearn.ensemble import (
+    RandomForestRegressor,
+    GradientBoostingRegressor,
+    HistGradientBoostingRegressor,
+    ExtraTreesRegressor,
+)
+
+from xgboost import XGBRegressor
+
 from sklearn.ensemble import AdaBoostClassifier, BaggingClassifier, RandomForestClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier
 from sklearn.naive_bayes import GaussianNB
 from sklearn.linear_model import LogisticRegression
@@ -13,25 +30,49 @@ from xgboost import XGBClassifier
 from src.preprocessing import build_preprocessor
 
 
-def build_model(model_config: dict):
-    """Builds the model named by `model_config["type"]` with `model_config["params"]`."""
+#Adapted for both regression and classification tasks
+def build_model(model_config: dict, task: str = "classification"):
+
     model_type = model_config["type"]
     params = model_config.get("params", {})
 
-    if model_type not in _MODELS:
-        raise ValueError(f"Unknown model type: {model_type}. Options: {list(_MODELS)}")
+    if task == "classification":
+        models = _MODELS
+    elif task == "regression":
+        models = _REGRESSORS
+    else:
+        raise ValueError(f"Unknown task: {task}")
 
-    return _MODELS[model_type](**params)
+    if model_type not in models:
+        raise ValueError(f"Unknown {task} model: {model_type}")
+
+    model = models[model_type](**params)
+
+    # Optional log transformation of the regression target.
+    if task == "regression" and model_config.get("log_target", False):
+        model = TransformedTargetRegressor(
+            regressor=model,
+            func=np.log1p,
+            inverse_func=np.expm1,
+            check_inverse=False,
+        )
+
+    return model
+
 
 
 def build_pipeline(preprocessing_config: dict, model_config: dict,
-                   feature_selection_config: dict | None = None) -> Pipeline:
+                   feature_selection_config: dict | None = None,
+                   task: str = "classification") -> Pipeline:
 
     fs_config = feature_selection_config or {}
 
     selector = (
         SelectKBest(
-            score_func=f_classif,
+            score_func=(
+                f_classif if task == "classification"
+                else f_regression
+            ),
             k=fs_config.get("k", 8)
         )
         if fs_config.get("enabled", False)
@@ -39,9 +80,9 @@ def build_pipeline(preprocessing_config: dict, model_config: dict,
     )
 
     return Pipeline([
-        ("prep", build_preprocessor(preprocessing_config)),
+        ("prep", build_preprocessor(preprocessing_config, task=task)),
         ("select", selector),
-        ("model", build_model(model_config)),
+        ("model", build_model(model_config, task=task)),
     ])
 
 def adaboost(max_depth: int = 1, **params):
@@ -82,4 +123,15 @@ _MODELS = {
     "hist_gradient_boosting": HistGradientBoostingClassifier,
     "naive_bayes": GaussianNB,
     "xgboost": XGBClassifier,
+}
+
+_REGRESSORS = {
+    "dummy": DummyRegressor,
+    "ridge": Ridge,
+    "decision_tree": DecisionTreeRegressor,
+    "random_forest": RandomForestRegressor,
+    "gradient_boosting": GradientBoostingRegressor,
+    "hist_gradient_boosting": HistGradientBoostingRegressor,
+    "extra_trees": ExtraTreesRegressor,
+    "xgboost": XGBRegressor,
 }

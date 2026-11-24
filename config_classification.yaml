@@ -28,7 +28,7 @@ cv:
   gap_days: 0
   # Reported for every run. fbeta_<beta> weights recall beta times as much as precision, for the fbeta_2 metric.
   metrics: ["accuracy", "balanced_accuracy", "precision", "recall", "f1", "fbeta_2", "roc_auc", "average_precision"]
-  selection_metric: "roc_auc"  
+  selection_metric: "f1"  
   n_jobs: 1             # -1 = all CPU cores
 
 diagnostics:
@@ -145,7 +145,7 @@ model:
 threshold: 0.5
 
 tuning:
-  enabled: false #false until pipeline is working, then true to tune hyperparameters
+  enabled: true #false until pipeline is working, then true to tune hyperparameters
   n_trials: 30
   n_splits: 5                                      # folds that score each candidate
   random_state: 42                                  # seeds the sampler and those folds

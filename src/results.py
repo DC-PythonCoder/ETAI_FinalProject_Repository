@@ -25,6 +25,11 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
     path = os.path.join(results_dir, f"run_{run}.txt")
 
     cv = config["cv"]
+    task = (
+        "regression"
+        if config["data"]["target"] == "spend_next_90d"
+        else "classification"
+    )
     tuning = config.get("tuning", {})
     tuning_line = (f"Optuna, {tuning['n_trials']} trials x {tuning['n_splits']} folds, nested CV  "
                    f"random_state={tuning['random_state']}" if tuning.get("enabled") else "off")
@@ -33,15 +38,16 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
         f"Model: {config['model']['type']}  params={config['model'].get('params')}\n"
         f"Preprocessing: encoder={config['preprocessing']['encoder']}  "
         f"scaler={config['preprocessing']['scaler']}\n"
-        f"CV: {cv['n_splits']} stratified folds  shuffle={cv.get('shuffle', True)}  "
-        f"random_state={cv.get('random_state')}\n"
-        f"Metrics: {cv['metrics']}  selection metric: {cv['selection_metric']}\n"
+        f"Task: {task}\n"
+        f"CV: {cv['n_splits']} "
+        f"{'chronological' if task == 'regression' else 'stratified'} folds\n"
+        f"Metrics: {cv['metrics']}\n"
+        f"Selection metric: {cv['selection_metric']}\n"
         f"Tuning: {tuning_line}\n"
         # The internal holdout is now evaluated by main_classification.py, 
         # and it is selected chronologically rather than randomly.
-        f"Internal chronological holdout: "
-        f"size={config['test_set']['size']}, "
-        f"gap_days={config['test_set']['gap_days']} "
+        f"Internal holdout: size={config['test_set']['size']}, "
+        f"gap_days={config['test_set'].get('gap_days', 0)}\n"
         f"(evaluated after model selection)\n"
         + "=" * 60 + "\n\n"
     )

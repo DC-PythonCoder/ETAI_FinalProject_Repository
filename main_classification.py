@@ -20,14 +20,21 @@ import pandas as pd
 from sklearn.base import clone
 
 from src.data import load_data
-from src.preprocessing import clean_dataset, drop_duplicate_rows, split_features_target_class
-from src.preprocessing import drop_invalid_training_rows, chronological_holdout_class
+from src.preprocessing import clean_dataset, drop_duplicate_rows, split_features_target
+from src.preprocessing import drop_invalid_training_rows, chronological_holdout
 
 from src.model import build_pipeline
 from src.evaluate import build_scorers, cross_validate_pipeline, cv_report, oof_classification_report
 from src.tuning import tune_pipeline, nested_cross_validate, tuning_report
 from src.results import save_run, save_scores
 from sklearn.model_selection import StratifiedKFold
+
+from sklearn.metrics import f1_score
+"""
+One distinction: scikit-learn's built-in f1 scorer uses a 0.5 threshold during Optuna tuning. The new threshold optimization happens afterward, 
+so Optuna does not jointly optimize the threshold and hyperparameters. That is acceptable as a baseline, though joint or nested threshold tuning 
+would be a more rigorous future improvement.
+"""
 
 
 def load_config(path='config_classification.yaml'):
@@ -69,7 +76,7 @@ def predict_saved(config, input_json=None):
                 raise ValueError(f"Missing test feature: {col}")
             df[col] = np.nan
 
-    X_new, _, _ = split_features_target_class(
+    X_new, _, _ = split_features_target(
         df, config["data"], config["preprocessing"]
     )
 
@@ -171,22 +178,22 @@ def main():
     
     print(f"After cleaning: {df_clean.shape}")
 
-    X, y, extras = split_features_target_class(
+    X, y, extras = split_features_target(
         df_clean,
         config["data"],
         config["preprocessing"],
     )
 
     # train/test splitting block
-    dev_df, test_df, cutoff = chronological_holdout_class(
+    dev_df, test_df, cutoff = chronological_holdout(
     df_clean,
     config["test_set"]["size"],
     config["test_set"]["gap_days"],
     )
-    X_dev, y_dev, extras_dev = split_features_target_class(
+    X_dev, y_dev, extras_dev = split_features_target(
         dev_df, config["data"], config["preprocessing"]
     )
-    X_test, y_test, extras_test = split_features_target_class(
+    X_test, y_test, extras_test = split_features_target(
         test_df, config["data"], config["preprocessing"]
     )
 
@@ -267,6 +274,35 @@ def main():
                   else f"    {name.replace('model__', ''):<20s} {value}")
         report += "\n\n" + tuning_report(study, final_scores, selection_metric)
 
+####################################################
+
+    # The code compares thresholds from 0.10 to 0.90 and selects 
+    # whichever produces the highest F1 on the development out-of-fold predictions.
+    # Optimize the classification threshold for Kaggle's F1-score.
+    # Uses development out-of-fold predictions, never the holdout.
+    thresholds = np.arange(0.10, 0.91, 0.01)
+
+    f1_scores = [
+        f1_score(y_dev, oof_proba >= t, zero_division=0)
+        for t in thresholds
+    ]
+
+    best_idx = int(np.argmax(f1_scores))
+    best_threshold = float(thresholds[best_idx])
+    best_f1 = float(f1_scores[best_idx])
+
+    print(f"\nBest classification threshold: {best_threshold:.2f}")
+    print(f"Development OOF F1 at this threshold: {best_f1:.3f}")
+
+    report += (
+        f"\n\nThreshold optimization (development OOF):\n"
+        f"Best threshold: {best_threshold:.2f}\n"
+        f"F1 at selected threshold: {best_f1:.3f}\n"
+    )
+
+
+####################################################
+
     print(f"\nAll metrics ({'tuned model' if tuning_enabled else 'default hyperparameters'}, mean ± std)")
     for name in metrics:
         print(f"  {name:<18s} {final_scores[name].mean():.3f} ± {final_scores[name].std(ddof=1):.3f}")
@@ -275,9 +311,8 @@ def main():
     report += "\n\n" + oof_classification_report(
     y_dev,
     oof_proba,
-    threshold=config["threshold"],
+    threshold=best_threshold,
 )
-
 
     pipeline.fit(X_dev, y_dev)
 
@@ -286,10 +321,12 @@ def main():
 
     report += "\n\nInternal chronological holdout:\n"
 
+    #This applies the threshold selected using the development data to the 
+    # untouched chronological holdout.
     report += oof_classification_report(
         y_test,
         holdout_proba,
-        threshold=config["threshold"],
+        threshold=best_threshold,
     )
 
     selector = pipeline.named_steps["select"]
@@ -344,7 +381,7 @@ def main():
     joblib.dump(
         {
             "pipeline": final_model,
-            "threshold": config["threshold"],
+            "threshold": best_threshold,
         },
         model_path,
     )

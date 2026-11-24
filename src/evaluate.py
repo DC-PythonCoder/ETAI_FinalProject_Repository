@@ -4,6 +4,15 @@ from sklearn.metrics import accuracy_score, classification_report, confusion_mat
 from sklearn.model_selection import cross_validate
 from scipy import stats
 import numpy as np
+from sklearn.model_selection import (
+    BaseCrossValidator,
+    TimeSeriesSplit,
+)
+from sklearn.metrics import (
+    mean_squared_error,
+    mean_absolute_error,
+    r2_score,
+)
 
 def build_scorers(metrics: list) -> dict:
     """
@@ -17,6 +26,53 @@ def build_scorers(metrics: list) -> dict:
         else:
             scorers[name] = get_scorer(name)
     return scorers
+
+
+
+class ChronologicalSplit(BaseCrossValidator):
+    """Forward-chaining CV with an optional calendar-day gap.
+    This ensures the splitter continues to work when Optuna tunes on a subset of the development observations inside nested cross-validation.
+    The gap is measured in calendar days, not in rows. Do not need to change the classification CV, which will continue using StratifiedKFold."""
+
+    def __init__(self, dates, n_splits=5, gap_days=90):
+        self.dates = pd.to_datetime(dates)
+        self.n_splits = n_splits
+        self.gap_days = gap_days
+
+    def get_n_splits(self, X=None, y=None, groups=None):
+        return self.n_splits
+
+    def split(self, X, y=None, groups=None):
+
+        # Align dates by the original DataFrame indices.
+        # This also supports nested CV on subsets of X.
+        dates = self.dates.loc[X.index]
+
+        if dates.isna().any() or not dates.is_monotonic_increasing:
+            raise ValueError(
+                "Chronological CV requires valid, sorted dates."
+            )
+
+        base_cv = TimeSeriesSplit(n_splits=self.n_splits)
+
+        for train_idx, val_idx in base_cv.split(X):
+
+            first_val_date = dates.iloc[val_idx].min()
+
+            cutoff = first_val_date - pd.Timedelta(
+                days=self.gap_days
+            )
+
+            eligible = dates.iloc[train_idx] < cutoff
+
+            train_idx = train_idx[np.asarray(eligible)]
+
+            if len(train_idx) == 0:
+                raise ValueError(
+                    "No training rows left after the 90-day gap."
+                )
+
+            yield train_idx, val_idx
 
 
 def evaluate(y_train, y_train_pred, y_test, y_pred) -> str:
@@ -99,10 +155,13 @@ def oof_classification_report(y_true, oof_proba, threshold: float = 0.5) -> str:
             f"{cm.to_string()}\n\n{classification_report(y_true, y_pred, zero_division=0)}")
 
 
-def cv_report(fold_scores: pd.DataFrame, metrics: list, selection_metric: str, title: str) -> str:
+def cv_report(
+    fold_scores, metrics, selection_metric, title,
+    fold_type="stratified"
+):
     """Per-fold table and the mean and std of every metric, as text."""
     lines = [
-        f"{title} ({len(fold_scores)} stratified folds, selectionmetric: {selection_metric})",
+        f"{title} ({len(fold_scores)} {fold_type} folds, selectionmetric: {selection_metric})",
         "",
         fold_scores.to_string(index=False, float_format=lambda v: f"{v:.3f}"),
         "",
@@ -112,7 +171,7 @@ def cv_report(fold_scores: pd.DataFrame, metrics: list, selection_metric: str, t
     return "\n".join(lines)
 
 
-def cross_validate_pipeline(pipeline, X, y, cv, scorers: dict, selection_metric: str, n_jobs: int = 1):
+def cross_validate_pipeline(pipeline, X, y, cv, scorers: dict, selection_metric: str, n_jobs: int = 1, task: str = "classification"):
     """
     scores it on that fold's validation part, on every metric in `scorers`.
 
@@ -134,75 +193,49 @@ def cross_validate_pipeline(pipeline, X, y, cv, scorers: dict, selection_metric:
     for name in scorers:
         fold_scores[name] = scores[f"test_{name}"]
 
-    oof_proba = np.empty(len(X))
+    # Adapted for regression, np.nan because with chronological CV, the earliest observations are used for initial training and never validated. 
+    # They therefore have no out-of-fold predictions. For classification, this change is harmless because StratifiedKFold validates every observation exactly once.
+    oof_predictions = np.full(len(X), np.nan)
 
-    for model, val_idx in zip(scores["estimator"], scores["indices"]["test"]):
-        oof_proba[val_idx] = model.predict_proba(X.iloc[val_idx])[:, 1]
-    return fold_scores, oof_proba
-
-
-################################################################################################################################################################################
-                                                                     #Functions specific to the Adult dataset
-################################################################################################################################################################################
-
-def fairness_report_adult(
-    y_true,
-    oof_proba,
-    extras: pd.DataFrame,
-    sensitive_attr: str = "race",
-    threshold: float = 0.5,
-    reference_column: str | None = "score_text",
-    reference_negative_value: str = "Low",
-    reference_label: str = "COMPAS's own score",
-    outcome_label: str = "reoffend",
-) -> str:
-
-    df = extras.copy()
-    df[sensitive_attr] = (
-        df[sensitive_attr].astype(object).fillna("unknown")
-    )
-
-    df["y_true"] = np.asarray(y_true)
-    df["y_pred_model"] = (
-        np.asarray(oof_proba) >= threshold
-    ).astype(int)
-
-    lines = [
-        f"False positive rate by {sensitive_attr} "
-        f"(development set, out-of-fold)",
-        f"(share of people who did NOT {outcome_label}, "
-        f"but were predicted to)",
-        "",
-    ]
-
-    comparisons = [("Our model", "y_pred_model")]
-
-    if reference_column and reference_column in df.columns:
-        df["y_pred_reference"] = (
-            df[reference_column] != reference_negative_value
-        ).astype(int)
-
-        comparisons.append(
-            (reference_label, "y_pred_reference")
-        )
-
-    for label, col in comparisons:
-        lines.append(f"  {label}:")
-
-        for group, g in df.groupby(sensitive_attr):
-            negatives = g[g["y_true"] == 0]
-
-            if len(negatives) == 0:
-                continue
-
-            fpr = (negatives[col] == 1).mean()
-
-            lines.append(
-                f"    {str(group):<20s} "
-                f"FPR = {fpr:.2f}  "
-                f"(n={len(negatives)})"
+    for model, val_idx in zip(
+        scores["estimator"], scores["indices"]["test"]
+    ):
+        if task == "classification":
+            oof_predictions[val_idx] = (
+                model.predict_proba(X.iloc[val_idx])[:, 1]
+            )
+        else:
+            oof_predictions[val_idx] = (
+                model.predict(X.iloc[val_idx])
             )
 
-        lines.append("")
+    return fold_scores, oof_predictions
 
-    return "\n".join(lines)
+
+
+def regression_report(y_true, y_pred) -> str:
+    """RMSE, MAE and R² for observations with predictions. 
+    This is the regression equivalent of your oof_classification_report().
+    It excludes the unvalidated initial period and clips any negative predicted amounts to zero."""
+
+    actual = np.asarray(y_true, dtype=float)
+    predicted = np.asarray(y_pred, dtype=float)
+
+    valid = np.isfinite(actual) & np.isfinite(predicted)
+
+    actual = actual[valid]
+    predicted = np.maximum(predicted[valid], 0)
+
+    if len(actual) == 0:
+        return "No valid regression predictions."
+
+    rmse = np.sqrt(mean_squared_error(actual, predicted))
+    mae = mean_absolute_error(actual, predicted)
+    r2 = r2_score(actual, predicted)
+
+    return (
+        f"Regression evaluation ({len(actual)} observations)\n"
+        f"RMSE: {rmse:.2f} EUR\n"
+        f"MAE:  {mae:.2f} EUR\n"
+        f"R²:   {r2:.4f}\n"
+    )
