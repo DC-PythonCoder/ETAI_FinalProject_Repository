@@ -1,54 +1,36 @@
-# Dataset -- COMPAS Recidivism (ProPublica)
+# Data — Everything & Then Some
 
-## The problem
+Each row in `train.csv` or `test.csv` represents a **purchase occasion**, not a unique customer. The project predicts repeat purchase within 90 days and, for customers who return, their subsequent 90-day spending.
 
-In 2016, ProPublica investigated COMPAS, a risk-assessment algorithm
-actually used by courts in Broward County, Florida, to help inform
-bail and sentencing decisions. COMPAS scores a defendant's likelihood
-of reoffending on a 1-10 scale; judges could see that score when
-deciding, among other things, whether someone should be released
-before trial. ProPublica obtained COMPAS's scores for thousands of
-defendants and matched them against what actually happened over the
-following two years, then published the data.
+## Files
 
-This dataset is that data: each row is one defendant, with their
-demographics and criminal history at the time of screening, COMPAS's
-own risk score for them, and whether they were actually rearrested
-within two years.
+| File | Size | Purpose |
+| --- | --- | --- |
+| `train.csv` | 6,534 rows, 40 columns | Purchases with classification and regression targets. |
+| `test.csv` | 986 rows, 38 columns | Later purchases without targets; **prediction only**. |
+| `clientes.csv` | 1,143 rows, 13 columns | Optional customer information, joinable via `customer_id`; unused in the current baseline. |
+| `sample_submission.csv` | 986 rows, 2 columns | Required Kaggle columns and example predictions (not true labels). |
 
-**Your task:** predict `two_year_recid` -- will this person be
-rearrested within two years? -- from the case facts. Once you have a
-model, the more interesting question is the one ProPublica actually
-asked: is it equally accurate for everyone, or does it get things
-wrong more often, in a particular direction, for some groups than
-others? `race` is deliberately excluded from the model's own inputs
-(see `config.yaml` and `src/preprocessing.py`) so it can be used
-afterward purely to check this, in `src/evaluate.py`.
+**Identifiers and targets:** `ID` identifies a purchase row; `customer_id` can repeat. `repeat_purchase_90d` is 0/1 (another purchase within 90 days). `spend_next_90d` is future spending in EUR when observed. Neither target is ever used as a model feature.
 
-Before any of that: look at the data first. It comes from a real
-system with real data-entry and record-keeping quirks -- don't assume
-every column is clean or consistent just because it loads without
-error.
+**Predictors:** Current payment amounts, discounts, costs, invoice/detail counts, categorical purchase attributes, and past-purchase recency, frequency, and spending statistics. `purchase_date` is used for temporal splits; `random_noise` is excluded from the baseline.
 
-## Data dictionary
+## Data preparation
 
-| column | type | description | notable values |
-|--------|------|--------------|------------------|
-| `id` | identifier | internal record id | not a model feature |
-| `sex` | categorical | defendant's sex | `Male`, `Female` |
-| `age` | numeric | defendant's age (years) at screening | |
-| `age_cat` | categorical | age bucket | `Less than 25`, `25 - 45`, `Greater than 45` |
-| `race` | categorical | defendant's race, as recorded | `African-American`, `Caucasian`, `Hispanic`, `Asian`, `Native American`, `Other`; excluded from model features, used only to audit fairness |
-| `juv_fel_count` | numeric | number of prior juvenile felony offenses | |
-| `juv_misd_count` | numeric | number of prior juvenile misdemeanor offenses | |
-| `juv_other_count` | numeric | number of other prior juvenile offenses | |
-| `juvenile_total` | numeric | total juvenile offenses | |
-| `priors_count` | numeric | number of prior adult offenses | |
-| `prior_offenses` | numeric | number of prior offenses | |
-| `age_in_months` | numeric | age expressed in months | |
-| `c_charge_degree` | categorical | degree of the current charge | `F` (felony), `M` (misdemeanor) |
-| `decile_score` | numeric | COMPAS's own risk score | 1 (lowest risk) to 10 (highest risk); excluded from model features, used only for comparison |
-| `score_text` | categorical | COMPAS's own risk category | `Low`, `Medium`, `High`; excluded from model features, used only for comparison |
-| `two_year_recid` | binary | **target** -- was this person rearrested within two years? | `0` = no, `1` = yes |
+- **65** incomplete training purchases are dropped → **6,469** classification rows; all **986** competition test rows are preserved.
+- Regression trains on **3,425** actual returners with known `spend_next_90d`. Missing future spend for returners is **not** imputed as zero.
+- Configured invalid negatives and categorical placeholders become missing; some historical means are reconstructed from valid past totals/counts.
+- Inside each training fold, numerical missing values receive **median** imputation and categoricals **mode** imputation; five missingness indicators retain useful information. One-hot encoding handles unseen categories.
+- EDA investigated outliers; robust scaling is used, but suspicious repeated billion-valued observations and alternative outlier treatments still need investigation.
 
-Source: derived from [propublica/compas-analysis](https://github.com/propublica/compas-analysis) (the data behind the "Machine Bias" investigation). Personally-identifying columns (name, date of birth, case numbers, charge descriptions) were removed.
+See `ETAI_preprocessing_EDA.ipynb` in the repository root for detailed diagnostics. Do **not** overwrite the supplied CSV files.
+
+## Predictions
+
+| Generated file | Contents |
+| --- | --- |
+| `results/classification/kaggle_submission.csv` | **986 rows**, exactly `ID,repeat_purchase_90d`. **Upload to Kaggle.** |
+| `results/classification/classification_predictions.csv` | All test IDs, binary decisions, and return probabilities. |
+| `results/regression/regression_predictions.csv` | `ID,repeat_purchase_90d,spend_next_90d` for **predicted returners only**; not uploaded to Kaggle. |
+
+After training, run `python main_classification.py --predict`, followed by `python main_regression.py --predict`. See the root `README.md` for the full execution instructions.
