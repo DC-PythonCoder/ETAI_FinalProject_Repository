@@ -121,4 +121,16 @@ This prints the repeat-purchase probability, the 0/1 decision, and the predicted
 ## History of Kaggle Submissions
 1 - 0.79342 f1 score - 24/11 18:50h - Tuned XGBoost Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
 2 - 0.78239 f1 score - 09/12 8:50h - Tuned Logistic Regression Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
-3 - 0.78239 f1 score - 09/12 8:50h - Tuned Logistic Regression Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true  
+3 - 0.68902 f1 score - 09/12 9:10h - Tuned Naive Bayes Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
+4 - 0.75500 f1 score - 09/12 9:10h - Tuned Decision Tree Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true 
+5 - BEST 0.79411 f1 score - 09/12 9:40h - Tuned Random Forest Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true | params {n_estimators: 200, random_state: 42, n_jobs: -1, class_weight: balanced} | search_space: random_forest:
+      model__max_depth: {type: int, low: 2, high: 30}
+      model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
+      model__max_features: {type: categorical, choices: ["sqrt", 0.5, 1.0]}
+      select__k: {type: int, low: 15, high: 80}
+6 - 0.78260 f1 score - 09/12 9:50h - Tuned Oblique Random Forest Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true 
+7 - 0.78422 f1 score - 09/12 11:40h - Tuned adaboost Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true 
+8 - 0.78604 f1 score - 09/12 12:15h - Tuned hist gradient boosting Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
+9 - 0.79396 f1 score - 09/12 12:30h - Tuned gradient boosting Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true 
+
+So far Tuned Random Forest (0.79411) is the best one followed closely by Gradient Boosting (0.79396) and then by XGBoost (0.79342). Now we will improve some parts of the pipeline and then check each model again afterwards.

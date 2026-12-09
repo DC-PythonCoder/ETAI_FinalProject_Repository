@@ -16,6 +16,7 @@
 | Classification | **Working** | F1-based selection, tuned threshold, 5-fold stratified CV, chronological holdout, Kaggle export using XGBoost. Compare **at least 5** algorithms. |
 | Regression | **Working** | Conditional spend prediction, chronological CV/holdout with a 90-day gap, RMSE/MAE/R². Done only with XGBoost. Compare **at least 4** algorithms. |
 | Feature selection | **Implemented; improve** | `SelectKBest` for both tasks; compare with no selection and assess if needs improvement for other better feature selection methods. |
+| Feature engineering | **Missing** | add more time related features such as the ones below in the feature engineering part below
 | Hyperparameter tuning | **Done and working** | Optuna nested CV runs for both tasks (5 inner folds for classification, 2 for regression). Consolidate and interpret tuned vs. default results. |
 | Kaggle | **Submission generated** | Done with XGBoost. Correct 986-row, two-column format. README records **F1 = 0.79342** (24 Nov); improve final submission if possible. |
 | Deployment and Customer Interface | **Done** | Saved models, batch prediction, and single-purchase JSON interface.|
@@ -41,3 +42,29 @@
 5. Add Outlier treatment.
 
 **Note:** Tuning is confirmed working; that does not yet establish that the tuned models outperform the defaults or that the full set of required model comparisons is complete.
+
+
+## Feature Engineering – Time-Dependent Features
+
+The following features were recommended by the professor to explore and potentially incorporate into the classification pipeline. Historical features must be computed per customer using only information available before the current purchase. Features should be evaluated experimentally and retained only if they improve model performance.
+
+| Feature | Why it can help |
+|---|---|
+| Days since the last purchase (recency) | Often the strongest repeat-purchase signal. |
+| Purchases so far and in the last 30/90/365 days (frequency) | Frequent customers tend to come back. |
+| Total and average spend so far (monetary) | Engaged, high-value customers behave differently. |
+| Days since the first purchase (tenure) | New customers drop out more often. |
+| Average days between purchases and recency divided by that average | Indicates whether a customer is late compared with their usual purchasing rhythm. |
+| Spend in the last 90 days vs. the previous 90 days (trend) | Captures growing or fading customer interest. |
+| Calendar features: month, weekday, holiday season, end of month | Captures seasonality and payday effects. |
+| Current purchase characteristics: number of items, discount share, payment type | Captures the characteristics of the current transaction. |
+| Historical return rate | Potentially strong predictive signal, but must only use labels already known at the time of purchase. |
+
+Recency, Frequency and Monetary value (RFM) constitute a classic framework in customer analytics.
+
+Note: Several of these features are already provided in the dataset. The main new feature engineering opportunities are:
+- Recency-to-average-gap ratio.
+- Spending trend between consecutive 90-day windows.
+- Calendar and seasonality features.
+- Discount share.
+- Historical return rate (using only fully observed 90-day outcomes to prevent data leakage).
