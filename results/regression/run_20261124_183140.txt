@@ -1,0 +1,83 @@
+Run: 20261124_183140
+Model: xgboost  params={'n_estimators': 300, 'learning_rate': 0.05, 'max_depth': 4, 'random_state': 42, 'n_jobs': -1}
+Preprocessing: encoder=onehot  scaler=robust
+Task: regression
+CV: 5 chronological folds
+Metrics: ['neg_root_mean_squared_error', 'neg_mean_absolute_error', 'r2']
+Selection metric: neg_root_mean_squared_error
+Tuning: off
+Internal holdout: size=0.2, gap_days=90
+(evaluated after model selection)
+============================================================
+
+Hyperparameters from config.yaml: {'n_estimators': 300, 'learning_rate': 0.05, 'max_depth': 4, 'random_state': 42, 'n_jobs': -1}
+
+Cross-validation (5 chronological folds, selectionmetric: neg_root_mean_squared_error)
+
+ fold     train  validation      gap  neg_root_mean_squared_error  neg_mean_absolute_error     r2
+    1  -567.381   -2539.024 1971.642                    -2539.024                -1607.264 -0.421
+    2  -872.707   -2353.939 1481.232                    -2353.939                -1502.494 -0.146
+    3 -1031.528   -2403.809 1372.281                    -2403.809                -1335.120  0.057
+    4 -1188.364   -2569.367 1381.003                    -2569.367                -1431.852  0.185
+    5 -1276.678   -1814.780  538.101                    -1814.780                -1123.083  0.446
+
+                                 mean     std
+neg_root_mean_squared_error -2336.184 305.069
+neg_mean_absolute_error     -1399.962 183.964
+r2                              0.024   0.329
+
+neg_root_mean_squared_error: train-validation gap mean = +1348.852
+
+No-model floor (dummy, same folds): neg_root_mean_squared_error = -2473.052
+
+Regression evaluation (2210 observations)
+RMSE: 2352.06 EUR
+MAE:  1399.96 EUR
+R²:   0.0656
+
+
+Internal chronological holdout:
+Regression evaluation (694 observations)
+RMSE: 2819.13 EUR
+MAE:  1363.60 EUR
+R²:   0.2545
+
+
+Feature selection: regression F-test, 30/111 features retained
+  - numeric__Total a Pagar
+  - numeric__Total Bruto
+  - numeric__Total Liquido
+  - numeric__Total Imp_
+  - numeric__Total Portes
+  - numeric__Total Desc_ Linha
+  - numeric__invoice_count_current_purchase
+  - numeric__days_since_previous_purchase
+  - numeric__prior_purchase_count
+  - numeric__prior_total_spend
+  - numeric__prior_std_purchase_value
+  - numeric__prior_max_purchase_value
+  - numeric__prior_mean_gap_days
+  - numeric__prior_std_gap_days
+  - numeric__purchase_count_30d
+  - numeric__spend_30d
+  - numeric__purchase_count_90d
+  - numeric__spend_90d
+  - numeric__purchase_count_180d
+  - numeric__spend_180d
+  - numeric__purchase_count_365d
+  - categorical__payment_type_Maybe Tomorrow Payment 12
+  - categorical__payment_type_Maybe Tomorrow Payment 7
+  - categorical__payment_type_Maybe Tomorrow Payment 9
+  - categorical__salesperson_VLOOKUP Master 1
+  - categorical__salesperson_VLOOKUP Master 4
+  - categorical__salesperson_VLOOKUP Master 7
+  - categorical__transport_method_Maybe Tomorrow Delivery 61
+  - indicators__prior_mean_gap_days_was_missing
+  - indicators__prior_std_gap_days_was_missing
+Final model: xgboost refit on all 2656 development rows.
+
+Scoreboard:
+            run   model  tuned encoder scaler    fs_method  fs_k  neg_root_mean_squared_error     std   untuned     floor
+20261124_183140 xgboost  False  onehot robust f_regression    30                    -2336.184 305.069 -2336.184 -2473.052
+
+Final regressor fitted on 3425 returning purchases with observed spending.

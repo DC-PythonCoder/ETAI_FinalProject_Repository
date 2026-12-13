@@ -1,0 +1,113 @@
+Run: 20261124_183017
+Model: xgboost  params={'n_estimators': 300, 'learning_rate': 0.05, 'max_depth': 4, 'random_state': 42, 'n_jobs': -1}
+Preprocessing: encoder=onehot  scaler=robust
+Task: classification
+CV: 5 stratified folds
+Metrics: ['accuracy', 'balanced_accuracy', 'precision', 'recall', 'f1', 'fbeta_2', 'roc_auc', 'average_precision']
+Selection metric: f1
+Tuning: off
+Internal holdout: size=0.2, gap_days=0
+(evaluated after model selection)
+============================================================
+
+Hyperparameters from config.yaml: {'n_estimators': 300, 'learning_rate': 0.05, 'max_depth': 4, 'random_state': 42, 'n_jobs': -1}
+
+Cross-validation (5 stratified folds, selectionmetric: f1)
+
+ fold  train  validation   gap  accuracy  balanced_accuracy  precision  recall    f1  fbeta_2  roc_auc  average_precision
+    1  0.821       0.741 0.080     0.729              0.732      0.780   0.706 0.741    0.720    0.788              0.843
+    2  0.806       0.713 0.093     0.695              0.696      0.738   0.690 0.713    0.699    0.778              0.823
+    3  0.816       0.719 0.097     0.708              0.711      0.760   0.683 0.719    0.697    0.770              0.829
+    4  0.822       0.736 0.085     0.714              0.712      0.745   0.727 0.736    0.731    0.776              0.821
+    5  0.803       0.711 0.092     0.697              0.699      0.748   0.678 0.711    0.691    0.765              0.822
+
+                   mean   std
+accuracy          0.709 0.014
+balanced_accuracy 0.710 0.014
+precision         0.754 0.017
+recall            0.697 0.020
+f1                0.724 0.014
+fbeta_2           0.707 0.017
+roc_auc           0.775 0.009
+average_precision 0.827 0.009
+
+f1: train-validation gap mean = +0.090
+
+No-model floor (dummy, same folds): f1 = 0.709
+
+Threshold optimization (development OOF):
+Best threshold: 0.36
+F1 at selected threshold: 0.742
+
+
+Classification evaluation (threshold 0.3599999999999999):
+
+        predicted 0  predicted 1
+true 0         1141         1192
+true 1          460         2378
+
+              precision    recall  f1-score   support
+
+           0       0.71      0.49      0.58      2333
+           1       0.67      0.84      0.74      2838
+
+    accuracy                           0.68      5171
+   macro avg       0.69      0.66      0.66      5171
+weighted avg       0.69      0.68      0.67      5171
+
+
+Internal chronological holdout:
+Classification evaluation (threshold 0.3599999999999999):
+
+        predicted 0  predicted 1
+true 0          223          292
+true 1          117          666
+
+              precision    recall  f1-score   support
+
+           0       0.66      0.43      0.52       515
+           1       0.70      0.85      0.77       783
+
+    accuracy                           0.68      1298
+   macro avg       0.68      0.64      0.64      1298
+weighted avg       0.68      0.68      0.67      1298
+
+
+Feature selection: ANOVA F-test, 30/135 features retained
+  - numeric__Total Bruto
+  - numeric__Total Imp_
+  - numeric__Total Desc_ Linha
+  - numeric__days_since_previous_purchase
+  - numeric__customer_tenure_days
+  - numeric__prior_purchase_count
+  - numeric__prior_total_spend
+  - numeric__prior_std_purchase_value
+  - numeric__prior_min_purchase_value
+  - numeric__prior_max_purchase_value
+  - numeric__prior_mean_gap_days
+  - numeric__prior_std_gap_days
+  - numeric__purchase_count_30d
+  - numeric__spend_30d
+  - numeric__purchase_count_90d
+  - numeric__spend_90d
+  - numeric__purchase_count_180d
+  - numeric__spend_180d
+  - numeric__purchase_count_365d
+  - categorical__payment_type_Maybe Tomorrow Payment 7
+  - categorical__payment_type_Maybe Tomorrow Payment 9
+  - categorical__salesperson_VLOOKUP Master 1
+  - categorical__salesperson_VLOOKUP Master 4
+  - categorical__commercial_zone_Decorative Dashboard Zone 4
+  - categorical__transport_method_Maybe Tomorrow Delivery 11
+  - categorical__transport_method_Maybe Tomorrow Delivery 68
+  - indicators__days_since_previous_purchase_was_missing
+  - indicators__prior_mean_purchase_value_was_missing
+  - indicators__prior_mean_gap_days_was_missing
+  - indicators__prior_std_gap_days_was_missing
+Development model: xgboost fitted on 5171 development rows for holdout evaluation.
+
+Scoreboard:
+            run   model  tuned encoder scaler fs_method  fs_k    f1   std  untuned  floor
+20261124_183017 xgboost  False  onehot robust   anova_f    30 0.724 0.014    0.724  0.709
+
+Final classifier fitted on all 6469 valid training purchases.
