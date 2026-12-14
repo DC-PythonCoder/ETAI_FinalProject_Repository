@@ -1,5 +1,4 @@
-"""Model construction."""
-"""Model construction: the model alone (`build_model`) and preprocessing + model (`build_pipeline`)."""
+"""Model construction: the estimator alone (`build_model`) and preprocessing + selection + model (`build_pipeline`)."""
 import numpy as np
 
 from sklearn.tree import DecisionTreeRegressor
@@ -30,7 +29,6 @@ from xgboost import XGBClassifier
 from src.preprocessing import build_preprocessor
 
 
-#Adapted for both regression and classification tasks
 def build_model(model_config: dict, task: str = "classification"):
 
     model_type = model_config["type"]
@@ -63,8 +61,8 @@ def build_model(model_config: dict, task: str = "classification"):
 
 def build_pipeline(preprocessing_config: dict, model_config: dict,
                    feature_selection_config: dict | None = None,
-                   task: str = "classification") -> Pipeline:
-
+                   task: str = "classification", seed: int = 42) -> Pipeline:
+    """prep (impute/encode/scale) -> select (SelectKBest, or passthrough) -> model."""
     fs_config = feature_selection_config or {}
 
     selector = (
@@ -80,7 +78,7 @@ def build_pipeline(preprocessing_config: dict, model_config: dict,
     )
 
     return Pipeline([
-        ("prep", build_preprocessor(preprocessing_config, task=task)),
+        ("prep", build_preprocessor(preprocessing_config, task=task, seed=seed)),
         ("select", selector),
         ("model", build_model(model_config, task=task)),
     ])
@@ -113,9 +111,7 @@ _MODELS = {
     "logistic_regression": LogisticRegression,
     "decision_tree": DecisionTreeClassifier,
     "dummy": DummyClassifier,
-    # always predicts the most frequent class -- the floor every real model must beat
-    # week 4: an ensemble of decision trees, each trained on a bootstrap sample of the rows with a
-    # random subset of features at every split; predictions are averaged. Untuned for now.
+    # "dummy" predicts the most frequent class: the floor every real model must beat
     "random_forest": RandomForestClassifier,
     "oblique_random_forest": oblique_random_forest,
     "adaboost": adaboost,

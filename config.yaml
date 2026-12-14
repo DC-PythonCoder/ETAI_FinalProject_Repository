@@ -1,0 +1,265 @@
+# Single configuration file for both tasks.
+# `common` is shared; `classification` / `regression` are merged on top of it
+# (see src/config.py), so a key set in a task section overrides the common one.
+
+common:
+  seed: 42
+
+  data:
+    path: data/train.csv
+    new_path: data/test.csv
+    clientes_path: data/clientes.csv
+    sample_submission: data/sample_submission.csv
+    id_column: ID
+    date_column: purchase_date
+    classification_target: repeat_purchase_90d
+    regression_target: spend_next_90d
+
+  # Deterministic cleaning decisions taken in notebooks/01_eda_cleaning.ipynb.
+  # Nothing here is learned from the data, so it is applied to train and test alike.
+  diagnostics:
+    training_required:            # the 65 empty training rows have neither of these
+      - purchase_date
+      - Total a Pagar
+    placeholder_tokens: ['', '?', '-', n/a, na, nan, 'null', none]
+    categorical_features:
+      - payment_type
+      - salesperson
+      - commercial_zone
+      - transport_method
+      - warehouse
+      - document_series
+    validity_rules:               # values outside these bounds become missing
+      days_since_previous_purchase: {min: 0}
+      prior_mean_gap_days: {min: 0}
+      prior_mean_purchase_value: {min: 0}
+      spend_365d: {min: 0}
+    # The exact value 1,000,000,000 is a placeholder, not a real amount
+    # (31 training rows, 4 test rows). It is replaced by missing before modelling.
+    sentinel_columns:
+      - prior_mean_purchase_value
+      - spend_365d
+    sentinel_values: [1000000000]
+    # Rebuild a missing prior_mean_purchase_value as prior_total_spend / prior_purchase_count
+    # (this identity holds for 98.9% of the rows where both are known).
+    repair_prior_mean: true
+
+  # Every step below is fitted on training rows only, inside the sklearn Pipeline.
+  preprocessing:
+    encoder: onehot               # onehot | ordinal | count | target
+    scaler: robust                # none | standard | minmax | robust
+    numeric_features:
+      - Total a Pagar
+      - Total Bruto
+      - Total Liquido
+      - Total Imp_
+      - Total Portes
+      - Total Desc_ Global
+      - Total Desc_ Linha
+      - Custo
+      - N_ Detalhes
+      - invoice_count_current_purchase
+      - days_since_previous_purchase
+      - customer_tenure_days
+      - prior_purchase_count
+      - prior_total_spend
+      - prior_mean_purchase_value
+      - prior_std_purchase_value
+      - prior_min_purchase_value
+      - prior_max_purchase_value
+      - prior_mean_gap_days
+      - prior_std_gap_days
+      - purchase_count_30d
+      - spend_30d
+      - purchase_count_90d
+      - spend_90d
+      - purchase_count_180d
+      - spend_180d
+      - purchase_count_365d
+      - spend_365d
+    categorical_features:
+      - payment_type
+      - salesperson
+      - commercial_zone
+      - transport_method
+      - warehouse
+      - document_series
+    missing_indicator_sources:
+      - days_since_previous_purchase
+      - prior_mean_purchase_value
+      - prior_mean_gap_days
+      - prior_std_gap_days
+      - transport_method
+    imputation:
+      numeric_strategy: median
+      categorical_strategy: most_frequent
+
+  # The target looks 90 days ahead, so a training purchase closer than 90 days to the
+  # validation period already "sees" it. Every split therefore leaves a 90-day gap.
+  test_set:
+    size: 0.2                     # latest 20% of purchases, never used to choose anything
+    gap_days: 90
+
+
+classification:
+  data:
+    target: repeat_purchase_90d
+
+  cv:
+    scheme: chronological         # chronological (forward chaining) | stratified (shuffled, for comparison only)
+    n_splits: 5
+    gap_days: 90
+    metrics: [accuracy, balanced_accuracy, precision, recall, f1, fbeta_2, roc_auc, average_precision]
+    selection_metric: f1          # the Kaggle metric
+    n_jobs: 1
+
+  feature_selection:
+    enabled: true
+    k: 30
+
+  model:
+    type: random_forest           # logistic_regression | naive_bayes | decision_tree | random_forest | oblique_random_forest
+                                  # | adaboost | gradient_boosting | hist_gradient_boosting | xgboost
+    params: {n_estimators: 200, random_state: 42, n_jobs: -1, class_weight: balanced}
+    # Default params used for the other models:
+    # logistic_regression:    {max_iter: 2000, class_weight: balanced}
+    # naive_bayes:            {}
+    # decision_tree:          {random_state: 42, class_weight: balanced}
+    # random_forest:          {n_estimators: 200, random_state: 42, n_jobs: -1, class_weight: balanced}
+    # oblique_random_forest:  {n_estimators: 200, n_components: 10, random_state: 42, n_jobs: -1}
+    # adaboost:               {max_depth: 1, n_estimators: 200, learning_rate: 1.0, random_state: 42}
+    # hist_gradient_boosting: {random_state: 42, class_weight: balanced}
+    # gradient_boosting:      {random_state: 42}
+    # xgboost:                {n_estimators: 300, learning_rate: 0.05, max_depth: 4, random_state: 42, n_jobs: -1}
+
+  threshold:
+    optimize: true                # pick the F1-optimal threshold on out-of-fold predictions
+    grid: [0.10, 0.90, 0.01]      # start, stop, step
+    default: 0.5                  # used when optimize is false
+
+  tuning:
+    enabled: true
+    n_trials: 30
+    n_splits: 3                   # inner chronological folds (fewer than outer: each inner fold still needs data after the gap)
+    random_state: 42
+    # Keys are Pipeline parameter names. Types: int / float (low, high, log) or categorical (choices).
+    search_spaces:
+      logistic_regression:
+        model__C: {type: float, low: 0.0001, high: 100.0, log: true}
+        model__class_weight: {type: categorical, choices: [null, balanced]}
+        model__fit_intercept: {type: categorical, choices: [true, false]}
+        select__k: {type: int, low: 15, high: 80}
+      decision_tree:
+        model__max_depth: {type: int, low: 1, high: 20}
+        model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
+        model__criterion: {type: categorical, choices: [gini, entropy]}
+        select__k: {type: int, low: 15, high: 80}
+      random_forest:
+        model__max_depth: {type: int, low: 2, high: 30}
+        model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
+        model__max_features: {type: categorical, choices: [sqrt, 0.5, 1.0]}
+        select__k: {type: int, low: 15, high: 80}
+      oblique_random_forest:
+        model__estimator__tree__max_depth: {type: int, low: 2, high: 30}
+        model__estimator__tree__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
+        model__estimator__project__n_components: {type: int, low: 3, high: 10}
+        select__k: {type: int, low: 15, high: 80}
+      adaboost:
+        model__estimator__max_depth: {type: int, low: 1, high: 8}
+        model__n_estimators: {type: int, low: 25, high: 400, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 1.0, log: true}
+        select__k: {type: int, low: 15, high: 80}
+      gradient_boosting:
+        model__n_estimators: {type: int, low: 25, high: 500, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.5, log: true}
+        model__max_depth: {type: int, low: 1, high: 6}
+        model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
+        model__subsample: {type: float, low: 0.5, high: 1.0}
+        select__k: {type: int, low: 15, high: 80}
+      hist_gradient_boosting:
+        model__max_iter: {type: int, low: 25, high: 500, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.5, log: true}
+        model__max_leaf_nodes: {type: int, low: 2, high: 63, log: true}
+        model__min_samples_leaf: {type: int, low: 5, high: 200, log: true}
+        model__l2_regularization: {type: float, low: 0.000001, high: 10.0, log: true}
+        select__k: {type: int, low: 15, high: 80}
+      naive_bayes:
+        model__var_smoothing: {type: float, low: 0.000000000001, high: 0.1, log: true}
+        select__k: {type: int, low: 15, high: 80}
+      xgboost:
+        model__n_estimators: {type: int, low: 50, high: 600, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__max_depth: {type: int, low: 1, high: 8}
+        model__min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}
+        model__subsample: {type: float, low: 0.5, high: 1.0}
+        model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
+        model__reg_lambda: {type: float, low: 0.01, high: 10.0, log: true}
+        model__reg_alpha: {type: float, low: 0.001, high: 10.0, log: true}
+        model__gamma: {type: float, low: 0.0, high: 5.0}
+        select__k: {type: int, low: 15, high: 80}
+
+  output:
+    results_dir: results/classification
+    scoreboard: results/classification/runs.csv
+    model_path: results/classification/classifier.joblib
+    predictions: results/classification/classification_predictions.csv
+    kaggle: results/classification/kaggle_submission.csv
+
+
+regression:
+  data:
+    target: spend_next_90d
+    # produced by `python main_classification.py --predict`
+    classification_predictions: results/classification/classification_predictions.csv
+
+  cv:
+    scheme: chronological
+    n_splits: 5
+    gap_days: 90
+    metrics: [neg_root_mean_squared_error, neg_mean_absolute_error, r2]
+    selection_metric: neg_root_mean_squared_error
+    n_jobs: 1
+
+  feature_selection:
+    enabled: true
+    k: 30
+
+  model:
+    type: xgboost                 # ridge | decision_tree | random_forest | extra_trees
+                                  # | gradient_boosting | hist_gradient_boosting | xgboost
+    params: {n_estimators: 300, learning_rate: 0.05, max_depth: 4, random_state: 42, n_jobs: -1}
+    log_target: true              # fit on log1p(spend): the target is heavily right-skewed
+
+  tuning:
+    enabled: true
+    n_trials: 30
+    n_splits: 2                   # inner chronological folds
+    random_state: 42
+    search_spaces:
+      ridge:
+        model__regressor__alpha: {type: float, low: 0.01, high: 100.0, log: true}
+        select__k: {type: int, low: 10, high: 40}
+      random_forest:
+        model__regressor__max_depth: {type: int, low: 3, high: 30}
+        model__regressor__min_samples_leaf: {type: int, low: 1, high: 50}
+        model__regressor__max_features: {type: categorical, choices: [sqrt, 0.5, 1.0]}
+        select__k: {type: int, low: 10, high: 40}
+      hist_gradient_boosting:
+        model__regressor__max_iter: {type: int, low: 50, high: 400}
+        model__regressor__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__regressor__max_leaf_nodes: {type: int, low: 5, high: 40}
+        select__k: {type: int, low: 10, high: 40}
+      xgboost:
+        model__regressor__n_estimators: {type: int, low: 50, high: 500}
+        model__regressor__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__regressor__max_depth: {type: int, low: 2, high: 8}
+        model__regressor__min_child_weight: {type: float, low: 1.0, high: 30.0, log: true}
+        model__regressor__subsample: {type: float, low: 0.6, high: 1.0}
+        model__regressor__colsample_bytree: {type: float, low: 0.6, high: 1.0}
+        select__k: {type: int, low: 10, high: 40}
+
+  output:
+    results_dir: results/regression
+    scoreboard: results/regression/runs.csv
+    model_path: results/regression/regressor.joblib
+    predictions: results/regression/regression_predictions.csv

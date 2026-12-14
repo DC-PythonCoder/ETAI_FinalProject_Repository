@@ -21,9 +21,10 @@ Each row in `train.csv` or `test.csv` represents a **purchase occasion**, not a 
 - Regression trains on **3,425** actual returners with known `spend_next_90d`. Missing future spend for returners is **not** imputed as zero.
 - Configured invalid negatives and categorical placeholders become missing; some historical means are reconstructed from valid past totals/counts.
 - Inside each training fold, numerical missing values receive **median** imputation and categoricals **mode** imputation; five missingness indicators retain useful information. One-hot encoding handles unseen categories.
-- EDA investigated outliers; robust scaling is used, but suspicious repeated billion-valued observations and alternative outlier treatments still need investigation.
+- The exact value `1,000,000,000` in `prior_mean_purchase_value` (16 train / 2 test rows) and `spend_365d` (15 train / 2 test rows) is a placeholder and becomes missing; the prior mean is then rebuilt from total / count where possible.
+- EDA investigated outliers; robust scaling is used. Alternative outlier treatments are still open.
 
-See `ETAI_preprocessing_EDA.ipynb` in the repository root for detailed diagnostics. Do **not** overwrite the supplied CSV files.
+See `notebooks/01_eda_cleaning.ipynb` for detailed diagnostics. Do **not** overwrite the supplied CSV files.
 
 ## Predictions
 

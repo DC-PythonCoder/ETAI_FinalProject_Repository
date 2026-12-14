@@ -1,4 +1,4 @@
-# ---- src/tuning.py -- identical to the pipeline ----
+"""Hyperparameter tuning with Optuna, and nested CV to estimate the tuned model honestly."""
 import optuna
 import numpy as np
 import pandas as pd
@@ -102,14 +102,12 @@ def nested_cross_validate(
         train_score = scorers[selection_metric](best_pipeline, X_train, y_train)
         val_scores = {name: scorer(best_pipeline, X_val, y_val) for name, scorer in scorers.items()}
 
-        #Adapted for regression and classification
         if task == "classification":
             oof_predictions[val_idx] = (
                 best_pipeline.predict_proba(X_val)[:, 1]
             )
         else:
             oof_predictions[val_idx] = best_pipeline.predict(X_val)
-        ##
 
         rows.append({"fold": fold, "train": train_score, "validation": val_scores[selection_metric],
                      "gap": train_score - val_scores[selection_metric], **val_scores,

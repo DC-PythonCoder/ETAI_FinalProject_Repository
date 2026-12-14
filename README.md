@@ -1,36 +1,38 @@
-# ETAI 2026/27
+# ETAI 2026/27 — Everything & Then Some
 
-Predict, for each purchase, **(1) whether the customer will buy again within 90 days** and **(2) how much they will spend if they return**. The project adapts the original COMPAS/Adult benchmark structure to two separate, reusable scikit-learn pipelines.
+For every new purchase we predict **(1) whether the customer buys again within 90 days** (classification, Kaggle metric F1) and **(2) how much they will spend in those 90 days** (regression, only for customers predicted to return).
 
-## Project files
+## Repository structure
 
 ```text
-main_classification.py       Train/evaluate the classifier; generate Kaggle predictions
-config_classification.yaml   Classification settings
-main_regression.py           Train/evaluate the regressor; generate spending predictions
-config_regression.yaml       Regression settings
-src/                         data.py, preprocessing.py, model.py, evaluate.py, tuning.py, results.py
-data/                        train.csv, test.csv, clientes.csv, sample_submission.csv
-ETAI_preprocessing_EDA.ipynb  Exploratory analysis and cleaning decisions
-requirements.txt             Python dependencies
-results/                     Saved models, reports, scoreboards, and predictions (generated)
+config.yaml                 every setting that can change without editing code (common + classification + regression)
+main_classification.py      train the classifier | --predict: test predictions + Kaggle submission
+main_regression.py          train the regressor  | --predict: spend for predicted returners
+predict_client.py           client interface: one purchase (JSON) -> probability, decision, expected spend
+purchase.json               example purchase for the client interface
+src/
+  config.py                 loads config.yaml (common section merged with the task section)
+  data.py                   loading train/test/one-purchase data
+  cleaning.py               deterministic cleaning (placeholders, invalid values, 1e9 sentinels, duplicates)
+  features.py               feature matrix (configured columns + missing-value indicators)
+  preprocessing.py          fitted preprocessing: imputation, encoding, scaling
+  validation.py             chronological holdout and forward-chaining CV with a 90-day gap
+  model.py                  model zoo and Pipeline: prep -> SelectKBest -> model
+  tuning.py                 Optuna tuning + nested CV
+  evaluate.py               metrics, F1-optimal threshold, reports, corrected paired t-test
+  results.py                run reports and scoreboards in results/
+notebooks/
+  01_eda_cleaning.ipynb     data exploration and the cleaning decisions used in src/cleaning.py
+data/                       train.csv, test.csv, clientes.csv, sample_submission.csv (never modified)
+results/                    saved models, predictions, run reports, scoreboards (runs.csv)
+submissions/                files uploaded to Kaggle
 ```
 
-**Filename note:** These commands use `main_regression.py` and `config_regression.yaml`, as in the current regression run instructions. If your local files are still called `main_adult.py` and `config_adult.yaml`, use those names instead, and ensure the main script loads the matching config.
+Notebooks only analyse and explain; all reusable logic lives in `src/`, and the final results are produced from the terminal.
 
-## Setup (only once per computer)
+## Setup (once per computer)
 
 Run from the repository root.
-
-**Windows (PowerShell)**
-
-```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
-
-If PowerShell blocks activation, run `Set-ExecutionPolicy -Scope Process Bypass` and activate again. In **Windows Command Prompt**, activate with `venv\Scripts\activate.bat` instead.
 
 **macOS / Linux**
 
@@ -40,85 +42,58 @@ source venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-On subsequent sessions, **only activate the existing environment**; do not recreate it or reinstall packages unless dependencies change.
+**Windows (PowerShell)**
 
-## How to run (in this order)
-
-> Training (without --predict) is needed **only if a saved model does not exist**, or if you changed its data, preprocessing, model, or hyperparameters (in this case it would be to retrain). Prediction commands (--predict) **load saved models**; they do not retrain.
-
-**1. Classifier — train only if needed**
-
-If `results/classification/classifier.joblib` does **not** exist (or you changed the classifier), run:
-
-```bash
-python main_classification.py
+```powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-Otherwise **skip this step**.
+If PowerShell blocks activation, run `Set-ExecutionPolicy -Scope Process Bypass` and activate again. In Command Prompt use `venv\Scripts\activate.bat`.
 
-**2. Classifier — generate test predictions**
+## How to run
 
-If `results/classification/classification_predictions.csv` is missing, or if you retrained the classifier or changed `test.csv`, run:
-
-```bash
-python main_classification.py --predict
-```
-
-Otherwise **skip this step**. This also writes `results/classification/kaggle_submission.csv` (986 rows; `ID`, `repeat_purchase_90d`). If that Kaggle file is missing, run this command even when the other prediction file exists.
-
-**3. Regressor — train only if needed**
-
-If `results/regression/regressor.joblib` does **not** exist (or you changed the regressor), run:
+The commands are the same on macOS and Windows. Run them in this order; prediction commands load the saved models and never retrain.
 
 ```bash
-python main_regression.py
+python main_classification.py              # 1. train + evaluate + save results/classification/classifier.joblib
+python main_classification.py --predict    # 2. results/classification/kaggle_submission.csv (986 rows: ID, repeat_purchase_90d)
+python main_regression.py                  # 3. train + evaluate + save results/regression/regressor.joblib
+python main_regression.py --predict        # 4. results/regression/regression_predictions.csv (ID, repeat_purchase_90d, spend_next_90d)
+python predict_client.py --input-json purchase.json   # 5. one new purchase
 ```
 
-Otherwise **skip this step**. Regression training uses **actual returners with known spending**, so it does not require the classifier's predictions.
+Step 3 does not need the classifier (the regressor is trained on actual returners). Step 4 needs the output of step 2. Step 5 needs both saved models.
 
-**4. Regressor — generate final spending predictions**
+The client interface prints:
 
-After step 2 has produced the classification predictions, run:
-
-```bash
-python main_regression.py --predict
+```json
+{
+  "repeat_probability": 0.97,
+  "decision_threshold": 0.5,
+  "repeat_purchase_90d": 1,
+  "spend_if_returns_eur": 2019.49,
+  "predicted_spend_next_90d_eur": 2019.49
+}
 ```
 
-This loads the saved regressor, joins the existing classifier decisions to `test.csv` by `ID`, and writes `results/regression/regression_predictions.csv` with `ID`, `repeat_purchase_90d`, and `spend_next_90d` **only for predicted returners**. Rerun this step if either model's predictions change.
+For a new customer, history fields that do not exist yet can be left out of the JSON; the fitted imputers fill them. Future outcomes must never be supplied.
 
-**5. Client Interface - Optional - predict one new purchase**
+To use another configuration file: `--config path/to/config.yaml` (all three scripts).
 
-Once **both models are saved**, provide a JSON object containing the current purchase and available history:
+## Model assessment
 
-```bash
-python main_regression.py --input-json purchase.json
-```
+- **Cleaning** (`src/cleaning.py`, decisions in `notebooks/01_eda_cleaning.ipynb`): 65 empty training rows removed (6,469 remain); categorical placeholders, negative elapsed times/amounts and the `1,000,000,000` sentinel (31 train / 4 test rows) become missing; a missing `prior_mean_purchase_value` is rebuilt as `prior_total_spend / prior_purchase_count`. Test rows are never dropped.
+- **Time-aware validation** (`src/validation.py`): both targets look 90 days ahead, so a random split lets the model train on purchases whose labels depend on the validation period. We use the latest 20% of purchases as a locked internal holdout and forward-chaining CV on the rest, each with a **90-day gap** between training and validation rows. `cv.scheme: stratified` is kept only to show how optimistic shuffled CV is.
+- **Classification**: F1 as selection metric (Kaggle metric); ROC-AUC, precision, recall etc. also reported; decision threshold chosen to maximise F1 on development out-of-fold probabilities; always compared with a no-model floor.
+- **Regression**: trained on returners with known spend only (3,425 rows), `log1p` target; RMSE, MAE and R² on actual returners; applied at prediction time only to predicted returners, so both outputs are coherent.
+- Imputation, encoding, scaling and feature selection are fitted inside each training fold. Setting `tuning.enabled: true` runs Optuna, estimated honestly with nested CV.
 
-This prints the repeat-purchase probability, the 0/1 decision, and the predicted 90-day spend. Undefined historical fields may be missing; the fitted preprocessing pipeline handles them. Do not supply future outcomes as features.
+## History of Kaggle submissions
 
-## Model assessment and configuration
+Submissions 1–9 were chosen with the earlier shuffled stratified CV (before the 90-day gap and the sentinel cleaning). The files of the three best are in `submissions/`.
 
-- **Classification:** Chronological 20% holdout without a 90-day gap, stratified 5-fold cross-validation, F1-score as the primary selection metric, and development out-of-fold threshold optimization. ROC-AUC, precision, recall, and other metrics are also reported.
-- **Regression:** train only on observed returning customers (`repeat_purchase_90d = 1` and known `spend_next_90d`); chronological holdout and forward-chaining CV **with a 90-calendar-day gap**; evaluate RMSE, MAE, and R² on actual returners with known spending.
-- Both tasks use the shared **preprocessing → optional feature selection → model** structure. Imputation, encoding, scaling, and feature selection are fitted within training folds. Regression may optionally fit on `log1p(spend_next_90d)`, the method we chose is for this to be true (can find in config_regression.yaml in model part) since we found during EDA that the features are hevaily right skewed.
-- Edit the relevant YAML to change features, preprocessing, model, hyperparameters, and `tuning.enabled`. Setting `tuning.enabled: true` runs Optuna with nested CV; **retrain** after changing it and regenerate predictions.
-- The competition `test.csv` is used **only for prediction**. Internal validation metrics come from labelled `train.csv`, not from the competition test file.
-
-## Outputs
-
-| File | Purpose |
-| --- | --- |
-| `results/classification/classifier.joblib` | Saved fitted classifier and threshold |
-| `results/classification/classification_predictions.csv` | Classifier decisions and probabilities for every test purchase |
-| `results/classification/kaggle_submission.csv` | Kaggle-ready classification submission |
-| `results/regression/regressor.joblib` | Saved fitted regressor |
-| `results/regression/regression_predictions.csv` | Predicted spend for classifier-predicted returners |
-| `results/classification/` and `results/regression/` run reports/scoreboards | CV, tuning, selected features, and holdout results |
-
-**Reproducibility:** `results/` is generated locally and may be ignored by Git. On a fresh clone, first install dependencies and run both training commands before either prediction command.
-
-
-## History of Kaggle Submissions
 1 - 0.79342 f1 score - 24/11 18:50h - Tuned XGBoost Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
 2 - 0.78239 f1 score - 09/12 8:50h - Tuned Logistic Regression Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
 3 - 0.68902 f1 score - 09/12 9:10h - Tuned Naive Bayes Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true

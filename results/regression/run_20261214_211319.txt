@@ -1,0 +1,111 @@
+Run: 20261214_211319
+Task: regression
+Model: xgboost  params={'n_estimators': 300, 'learning_rate': 0.05, 'max_depth': 4, 'random_state': 42, 'n_jobs': -1}
+Preprocessing: encoder=onehot  scaler=robust
+CV: 5 folds, chronological_gap90
+Metrics: ['neg_root_mean_squared_error', 'neg_mean_absolute_error', 'r2']
+Selection metric: neg_root_mean_squared_error
+Tuning: Optuna, 30 trials x 2 inner folds, nested CV, random_state=42
+Internal holdout: latest 20% of purchases, gap_days=90 (evaluated after model selection)
+============================================================
+
+Hyperparameters from config.yaml: {'n_estimators': 300, 'learning_rate': 0.05, 'max_depth': 4, 'random_state': 42, 'n_jobs': -1}
+
+Cross-validation (5 chronological_gap90 folds, selection metric: neg_root_mean_squared_error)
+
+ fold     train  validation      gap  neg_root_mean_squared_error  neg_mean_absolute_error     r2
+    1  -591.193   -2580.157 1988.964                    -2580.157                -1628.810 -0.467
+    2  -892.335   -2338.004 1445.669                    -2338.004                -1456.428 -0.131
+    3 -1015.772   -2462.884 1447.112                    -2462.884                -1357.407  0.010
+    4 -1210.894   -2730.860 1519.965                    -2730.860                -1471.308  0.079
+    5 -1269.924   -2029.570  759.646                    -2029.570                -1218.297  0.308
+
+                                 mean     std
+neg_root_mean_squared_error -2428.295 265.960
+neg_mean_absolute_error     -1426.450 151.620
+r2                             -0.040   0.287
+
+neg_root_mean_squared_error: train-validation gap mean = +1432.271
+
+No-model floor (dummy mean, same folds): neg_root_mean_squared_error = -2473.052
+
+Nested cross-validation (the tuning procedure, estimated honestly) (5 chronological_gap90 folds, selection metric: neg_root_mean_squared_error)
+
+ fold     train  validation      gap  neg_root_mean_squared_error  neg_mean_absolute_error     r2  inner_best  select__k  model__regressor__n_estimators  model__regressor__learning_rate  model__regressor__max_depth  model__regressor__min_child_weight  model__regressor__subsample  model__regressor__colsample_bytree
+    1  -852.097   -2556.004 1703.907                    -2556.004                -1626.170 -0.440   -1563.402         37                             106                            0.123                            3                               1.379                        0.962                               0.995
+    2 -1069.428   -2283.794 1214.366                    -2283.794                -1448.214 -0.079   -1952.808         11                             152                            0.036                            6                               2.192                        0.934                               0.717
+    3 -1635.907   -2259.357  623.450                    -2259.357                -1205.768  0.167   -2064.778         18                             273                            0.025                            2                               2.424                        0.812                               0.748
+    4 -1687.586   -2554.369  866.783                    -2554.369                -1364.166  0.194   -2271.428         21                             176                            0.063                            2                              15.309                        0.630                               0.995
+    5 -1841.331   -1834.672   -6.658                    -1834.672                -1115.443  0.434   -2107.024         24                              75                            0.064                            2                              17.388                        0.669                               0.931
+
+                                 mean     std
+neg_root_mean_squared_error -2297.639 295.236
+neg_mean_absolute_error     -1351.952 201.195
+r2                              0.055   0.331
+
+neg_root_mean_squared_error: train-validation gap mean = +880.369
+
+Tuning on the whole development set (30 Optuna trials, metric: neg_root_mean_squared_error)
+Best hyperparameters: {'select__k': 26, 'model__regressor__n_estimators': 220, 'model__regressor__learning_rate': 0.045749723990960986, 'model__regressor__max_depth': 2, 'model__regressor__min_child_weight': 24.278078925797026, 'model__regressor__subsample': 0.6252161220916815, 'model__regressor__colsample_bytree': 0.9789451754115595}
+Best mean CV score:   -2273.683  (the maximum over all trials -- optimistic)
+
+Top 5 trials:
+ trial  mean neg_root_mean_squared_error  model__regressor__colsample_bytree  model__regressor__learning_rate  model__regressor__max_depth  model__regressor__min_child_weight  model__regressor__n_estimators  model__regressor__subsample  select__k    std
+    29                         -2273.683                               0.979                            0.046                            2                              24.278                             220                        0.625         26 29.997
+    25                         -2302.590                               0.995                            0.058                            2                              17.518                             100                        0.721         19 51.940
+    14                         -2318.392                               0.895                            0.041                            2                               8.936                              81                        0.748         10 47.801
+     9                         -2323.410                               0.995                            0.063                            2                              15.309                             176                        0.630         21 36.324
+    19                         -2326.043                               0.866                            0.059                            2                               9.723                             198                        0.813         22  9.862
+
+Optimism check (nested CV):
+  tuning score inside the outer folds (inner_best) mean = -1991.888
+  honest score on the outer folds (validation)     mean = -2297.639
+  optimism = +305.751   -> report the honest one
+
+Out-of-fold predictions:
+Regression evaluation (2210 observations)
+RMSE: 2312.76 EUR
+MAE:  1351.95 EUR
+R²:   0.0965
+
+
+Internal chronological holdout (actual returners):
+Regression evaluation (694 observations)
+RMSE: 2711.45 EUR
+MAE:  1282.62 EUR
+R²:   0.3104
+
+
+Feature selection: regression F-test, 26/111 features retained
+  - numeric__Total Bruto
+  - numeric__Total Liquido
+  - numeric__Total Portes
+  - numeric__Total Desc_ Linha
+  - numeric__days_since_previous_purchase
+  - numeric__prior_purchase_count
+  - numeric__prior_total_spend
+  - numeric__prior_std_purchase_value
+  - numeric__prior_max_purchase_value
+  - numeric__prior_mean_gap_days
+  - numeric__prior_std_gap_days
+  - numeric__purchase_count_30d
+  - numeric__spend_30d
+  - numeric__purchase_count_90d
+  - numeric__spend_90d
+  - numeric__purchase_count_180d
+  - numeric__spend_180d
+  - numeric__purchase_count_365d
+  - numeric__spend_365d
+  - categorical__payment_type_Maybe Tomorrow Payment 12
+  - categorical__payment_type_Maybe Tomorrow Payment 7
+  - categorical__payment_type_Maybe Tomorrow Payment 9
+  - categorical__salesperson_VLOOKUP Master 1
+  - categorical__salesperson_VLOOKUP Master 4
+  - categorical__transport_method_Maybe Tomorrow Delivery 61
+  - indicators__prior_std_gap_days_was_missing
+
+Scoreboard:
+            run   model  tuned encoder scaler    fs_method  fs_k  neg_root_mean_squared_error     std   untuned     floor
+20261214_211319 xgboost   True  onehot robust f_regression    26                    -2297.639 295.236 -2428.295 -2473.052
+
+Final regressor fitted on 3425 returning purchases with known spend.
