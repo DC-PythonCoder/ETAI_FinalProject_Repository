@@ -1,0 +1,141 @@
+Run: 20261214_214801
+Task: regression
+Model: random_forest  params={'n_estimators': 300, 'min_samples_leaf': 10, 'random_state': 42, 'n_jobs': -1}
+Preprocessing: encoder=onehot  scaler=robust
+CV: 5 folds, chronological_gap90
+Metrics: ['neg_root_mean_squared_error', 'neg_mean_absolute_error', 'r2']
+Selection metric: neg_root_mean_squared_error
+Tuning: Optuna, 30 trials x 2 inner folds, nested CV, random_state=42
+Internal holdout: latest 20% of purchases, gap_days=90 (evaluated after model selection)
+============================================================
+
+Hyperparameters from config.yaml: {'n_estimators': 300, 'min_samples_leaf': 10, 'random_state': 42, 'n_jobs': -1}
+
+Cross-validation (5 chronological_gap90 folds, selection metric: neg_root_mean_squared_error)
+
+ fold     train  validation     gap  neg_root_mean_squared_error  neg_mean_absolute_error    r2
+    1 -1223.749   -2005.450 781.701                    -2005.450                -1263.862 0.113
+    2 -1227.872   -1950.952 723.080                    -1950.952                -1330.496 0.213
+    3 -1201.336   -2018.005 816.669                    -2018.005                -1237.057 0.336
+    4 -1206.977   -2194.018 987.041                    -2194.018                -1261.822 0.405
+    5 -1174.278   -1795.625 621.347                    -1795.625                -1206.457 0.458
+
+                                 mean     std
+neg_root_mean_squared_error -1992.810 143.102
+neg_mean_absolute_error     -1259.939  45.774
+r2                              0.305   0.141
+
+neg_root_mean_squared_error: train-validation gap mean = +785.968
+
+No-model floor (dummy mean, same folds): neg_root_mean_squared_error = -2473.052
+
+Nested cross-validation (the tuning procedure, estimated honestly) (5 chronological_gap90 folds, selection metric: neg_root_mean_squared_error)
+
+ fold     train  validation      gap  neg_root_mean_squared_error  neg_mean_absolute_error    r2  inner_best  select__k  model__max_depth  model__min_samples_leaf model__max_features
+    1  -606.815   -2022.006 1415.191                    -2022.006                -1273.533 0.099   -1493.088         35                10                        1                sqrt
+    2 -1200.322   -1905.189  704.866                    -1905.189                -1324.248 0.249   -1673.039         56                13                        7                sqrt
+    3 -1199.450   -2065.990  866.541                    -2065.990                -1249.158 0.304   -1799.549         57                27                        7                sqrt
+    4 -1038.841   -2209.217 1170.376                    -2209.217                -1295.081 0.397   -2018.069         21                21                        4                sqrt
+    5 -1135.955   -1798.853  662.898                    -1798.853                -1223.582 0.456   -1880.359         32                11                        8               1.000
+
+                                 mean     std
+neg_root_mean_squared_error -2000.251 156.572
+neg_mean_absolute_error     -1273.120  39.130
+r2                              0.301   0.139
+
+neg_root_mean_squared_error: train-validation gap mean = +963.974
+
+Tuning on the whole development set (30 Optuna trials, metric: neg_root_mean_squared_error)
+Best hyperparameters: {'select__k': 55, 'model__max_depth': 20, 'model__min_samples_leaf': 22, 'model__max_features': 0.5}
+Best mean CV score:   -1970.145  (the maximum over all trials -- optimistic)
+
+Top 5 trials:
+ trial  mean neg_root_mean_squared_error  model__max_depth model__max_features  model__min_samples_leaf  select__k     std
+    20                         -1970.145                20               0.500                       22         55 106.799
+    18                         -1972.597                30               0.500                       22         47 102.991
+    12                         -1976.301                25               0.500                       18         55  79.935
+     0                         -1977.127                29                sqrt                       15         29  79.872
+    14                         -1982.534                30                sqrt                       16         25  61.902
+
+Optimism check (nested CV):
+  tuning score inside the outer folds (inner_best) mean = -1772.821
+  honest score on the outer folds (validation)     mean = -2000.251
+  optimism = +227.430   -> report the honest one
+
+Out-of-fold predictions:
+Regression evaluation (2210 observations)
+RMSE: 2005.15 EUR
+MAE:  1273.12 EUR
+R²:   0.3209
+
+
+Internal chronological holdout (actual returners):
+Regression evaluation (694 observations)
+RMSE: 2514.99 EUR
+MAE:  1260.18 EUR
+R²:   0.4067
+
+
+Feature selection: regression F-test, 55/148 features retained
+  - numeric__Total a Pagar
+  - numeric__Total Bruto
+  - numeric__Total Liquido
+  - numeric__Total Imp_
+  - numeric__Total Portes
+  - numeric__Total Desc_ Linha
+  - numeric__Custo
+  - numeric__invoice_count_current_purchase
+  - numeric__days_since_previous_purchase
+  - numeric__prior_purchase_count
+  - numeric__prior_total_spend
+  - numeric__prior_mean_purchase_value
+  - numeric__prior_std_purchase_value
+  - numeric__prior_max_purchase_value
+  - numeric__prior_mean_gap_days
+  - numeric__prior_std_gap_days
+  - numeric__purchase_count_30d
+  - numeric__spend_30d
+  - numeric__purchase_count_90d
+  - numeric__spend_90d
+  - numeric__purchase_count_180d
+  - numeric__spend_180d
+  - numeric__purchase_count_365d
+  - numeric__spend_365d
+  - numeric__purchase_rate_per_year
+  - numeric__is_first_purchase
+  - numeric__spend_trend_90d
+  - numeric__discount_share
+  - numeric__margin_share
+  - numeric__month
+  - numeric__weekday
+  - numeric__hist_known_outcomes
+  - numeric__hist_return_rate
+  - numeric__hist_mean_spend_next
+  - numeric__customer_since_year
+  - categorical__payment_type_Maybe Tomorrow Payment 12
+  - categorical__payment_type_Maybe Tomorrow Payment 7
+  - categorical__payment_type_Maybe Tomorrow Payment 9
+  - categorical__salesperson_VLOOKUP Master 1
+  - categorical__salesperson_VLOOKUP Master 4
+  - categorical__salesperson_VLOOKUP Master 7
+  - categorical__transport_method_Maybe Tomorrow Delivery 46
+  - categorical__transport_method_Maybe Tomorrow Delivery 51
+  - categorical__transport_method_Maybe Tomorrow Delivery 59
+  - categorical__transport_method_Maybe Tomorrow Delivery 61
+  - categorical__transport_method_Maybe Tomorrow Delivery 73
+  - categorical__transport_method_Maybe Tomorrow Delivery 78
+  - categorical__document_series_Ctrl Z Series 3
+  - categorical__commercial_region_Region RG17: We Will See Later
+  - categorical__commercial_region_Region RG18: We Will See Later
+  - categorical__commercial_region_Region RG24: We Will See Later
+  - categorical__commercial_region_Region RG27: We Will See Later
+  - indicators__prior_mean_purchase_value_was_missing
+  - indicators__prior_mean_gap_days_was_missing
+  - indicators__prior_std_gap_days_was_missing
+
+Scoreboard:
+            run         model  tuned encoder scaler    fs_method  fs_k  neg_root_mean_squared_error     std   untuned     floor
+20261214_214801 random_forest   True  onehot robust f_regression    55                    -2000.251 156.572 -1992.810 -2473.052
+20261214_211319       xgboost   True  onehot robust f_regression    26                    -2297.639 295.236 -2428.295 -2473.052
+
+Final regressor fitted on 3425 returning purchases with known spend.

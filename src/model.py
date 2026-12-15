@@ -16,6 +16,7 @@ from sklearn.ensemble import (
 
 from xgboost import XGBRegressor
 
+from sklearn.ensemble import VotingClassifier
 from sklearn.ensemble import AdaBoostClassifier, BaggingClassifier, RandomForestClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier
 from sklearn.naive_bayes import GaussianNB
 from sklearn.linear_model import LogisticRegression
@@ -59,10 +60,32 @@ def build_model(model_config: dict, task: str = "classification"):
 
 
 
+def search_space_for(model_config: dict, search_space: dict) -> dict:
+    """
+    Search-space keys are written as `model__<param>`. With a log target the model is wrapped
+    in a TransformedTargetRegressor, so its parameters become `model__regressor__<param>`.
+    """
+    if not model_config.get("log_target", False):
+        return dict(search_space)
+    return {(k.replace("model__", "model__regressor__", 1) if k.startswith("model__") else k): v
+            for k, v in search_space.items()}
+
+
 def build_pipeline(preprocessing_config: dict, model_config: dict,
                    feature_selection_config: dict | None = None,
-                   task: str = "classification", seed: int = 42) -> Pipeline:
-    """prep (impute/encode/scale) -> select (SelectKBest, or passthrough) -> model."""
+                   task: str = "classification", seed: int = 42):
+    """
+    prep (impute/encode/scale) -> select (SelectKBest, or passthrough) -> model.
+
+    `type: soft_voting` (classification) builds one such pipeline per entry of
+    `model_config["members"]` (each with its own feature selection) and averages their
+    predicted probabilities. Member parameters are addressed as `<member name>__<step>__<param>`.
+    """
+    if model_config["type"] == "soft_voting":
+        members = [(m["name"], build_pipeline(preprocessing_config, m, m.get("feature_selection"), task, seed))
+                   for m in model_config["members"]]
+        return VotingClassifier(members, voting="soft")
+
     fs_config = feature_selection_config or {}
 
     selector = (

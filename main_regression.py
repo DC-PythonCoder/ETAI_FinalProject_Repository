@@ -24,7 +24,7 @@ from src.config import load_config
 from src.data import load_data, load_new_data, load_training_data
 from src.evaluate import build_scorers, cross_validate_pipeline, cv_report, regression_report
 from src.features import split_features_target
-from src.model import build_pipeline
+from src.model import build_pipeline, search_space_for
 from src.results import save_run, save_scores, scoreboard
 from src.tuning import nested_cross_validate, tune_pipeline, tuning_report
 from src.validation import build_cv, chronological_holdout, cv_label
@@ -124,7 +124,7 @@ def train(config: dict) -> None:
         if model_type not in search_spaces:
             raise ValueError(f"tuning is enabled but config.yaml has no tuning.search_spaces for "
                              f"'{model_type}'. Add one, or set tuning.enabled: false.")
-        search_space = dict(search_spaces[model_type])
+        search_space = search_space_for(config["model"], search_spaces[model_type])
         if not fs_cfg.get("enabled", False):
             search_space = {k: v for k, v in search_space.items() if not k.startswith("select__")}
 
@@ -147,7 +147,7 @@ def train(config: dict) -> None:
         print("  Chosen hyperparameters:")
         for name, value in study.best_params.items():
             shown = f"{value:.4g}" if isinstance(value, float) else value
-            print(f"    {name.replace('model__', ''):<20s} {shown}")
+            print(f"    {name.replace('model__', '').replace('regressor__', ''):<20s} {shown}")
         report += "\n\n" + tuning_report(study, final_scores, selection_metric)
 
     print(f"\nAll metrics ({'tuned model' if tuning_enabled else 'default hyperparameters'}, mean ± std)")

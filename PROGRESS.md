@@ -13,15 +13,15 @@
 | Data cleaning | **Done** | `1,000,000,000` sentinels now become missing (31 train / 4 test rows); duplicate check now ignores the row ID. Cleaning code in `src/cleaning.py`. |
 | Missing values | **Implemented** | Median/mode imputation, missingness indicators and repair of some prior means. Compare alternatives. Can be better alternatives from new chapters of ETAI theoretical classes. |
 | Outliers | **Explored in EDA but Missing besides robust scaler** | Histograms/boxplots and robust scaling exist; but no actual specific outlier implementation. Again Can be better alternatives from new chapters of ETAI theoretical classes. |
-| Classification | **Working** | CV is now chronological with a 90-day gap (was shuffled stratified, which favoured boosting). Under the new CV, random forest and logistic regression rank best (ROC-AUC ≈ 0.77–0.78); config uses random forest. Model-comparison table still to be put in a notebook. |
-| Regression | **Working** | Conditional spend prediction, chronological CV/holdout with a 90-day gap, RMSE/MAE/R². Done only with XGBoost. Compare **at least 4** algorithms. |
+| Classification | **Done** | Chronological CV with 90-day gap; 9 algorithms + ensembles compared (notebook 02); final model: soft-voting ensemble RF + LogReg + XGB, CV ROC-AUC 0.790. |
+| Regression | **Done** | 7 algorithms compared (notebook 03); random forest, raw target; holdout RMSE 2,515 EUR, R² 0.41. |
 | Feature selection | **Implemented; improve** | `SelectKBest` for both tasks; compare with no selection and assess if needs improvement for other better feature selection methods. |
-| Feature engineering | **Missing** | add more time related features such as the ones below in the feature engineering part below
+| Feature engineering | **Done** | `src/features.py`, ablation in notebooks 02 and 03. |
 | Hyperparameter tuning | **Done and working** | Optuna nested CV, chronological inner folds (3 for classification, 2 for regression). Consolidate and interpret tuned vs. default results. |
-| Kaggle | **Submission generated** | Best so far RF 0.79411. **Submit `submissions/baseline_all_ones.csv`** to learn the F1 of predicting 1 for everyone: on our own data that constant already reaches F1 ≈ 0.71, so it is the real floor to beat. |
+| Kaggle | **In progress** | All files in `kaggle_submissions/`. Baseline (everyone returns) 0.764; new RF 0.780 (thr 0.47); RF without class_weight, thr 0.43: **0.79807** (best of the group). Honest competitors are at ~0.82; 0.95+ teams use other test rows (forbidden). |
 | Deployment and Customer Interface | **Done** | One `config.yaml`; `main_classification.py`, `main_regression.py`, `predict_client.py`. Tested for a known and for a brand-new customer. |
-| Explainability | **Missing** | Global and individual SHAP/LIME explanations for both models. |
-| Open-ended extension | **Missing** | Choose an ablation, time-stability, uncertainty, calibration, or business-facing analysis. |
+| Explainability | **Done** | Notebook 04: SHAP global + individual, LIME cross-check, both models. |
+| Open-ended extension | **Done** | Notebook 05: calibration, stability over time, spend uncertainty, customer segments. |
 | Final delivery | **Pending** | Final comparisons, reproducibility checks, GitHub repository, code ZIP, and Kaggle submission improvement. |
 | New stuff | **Can be explored** | If you have other ideas on how to improve the pipeline you can try. |
 
@@ -70,12 +70,21 @@ Note: Several of these features are already provided in the dataset. The main ne
 - Historical return rate (using only fully observed 90-day outcomes to prevent data leakage).
 ## 14 Dec progress (branch `vika`)
 - **Cleanup:** removed leftovers from the class pipeline (COMPAS functions, fairness report, outdated docstrings).
-- **Structure:** one `config.yaml` (common + classification + regression); `src/` split into `config`, `data`, `cleaning`, `features`, `preprocessing`, `validation`, `model`, `tuning`, `evaluate`, `results`; client interface moved to `predict_client.py`; EDA notebook moved to `notebooks/01_eda_cleaning.ipynb`; Kaggle files moved to `submissions/`; README rewritten.
+- **Structure:** one `config.yaml` (common + classification + regression); `src/` split into `config`, `data`, `cleaning`, `features`, `preprocessing`, `validation`, `model`, `tuning`, `evaluate`, `results`; client interface moved to `predict_client.py`; EDA notebook moved to `notebooks/01_eda_cleaning.ipynb`; Kaggle files moved to `kaggle_submissions/`; README rewritten.
 - **Fixes:**
   - `1,000,000,000` sentinels are now set to missing (31 train / 4 test rows).
   - Duplicate check now ignores `ID` (no effect on results: all duplicates were among the 65 empty rows).
   - Classification CV is now chronological with a 90-day gap (was shuffled stratified). This changes the model ranking: boosting looked better than it is; RF and LogReg are now best. Config switched to `random_forest`.
   - Threshold is chosen only on rows that have an out-of-fold prediction.
 - **New results:** RF tuned, CV F1 0.729 / AUC 0.769, threshold 0.39. XGB regression CV RMSE 2,298 € (floor 2,473 €), holdout R² 0.31.
-- **Warning:** "predict 1 for everyone" gives F1 0.712 on our data, so the model beats it only slightly. To do: submit `submissions/baseline_all_ones.csv` to Kaggle to see the real floor.
-- **Next:** feature engineering (first), model comparison notebook, regression with 4+ models, SHAP/LIME.
+- **Warning:** "predict 1 for everyone" gives F1 0.712 on our data, so the model beats it only slightly. Submitted: baseline scores 0.764 on Kaggle.
+- **Stage 3 (same day):**
+  - Feature engineering in `src/features.py` (rhythm, trend, basket, calendar, customer's own past outcomes, 2 columns of `clientes.csv`). Classification: RF ROC-AUC +0.006 in 5/5 folds; regression: lower RMSE for every model.
+  - Regression: `log1p` target removed (it underestimated the mean: RF RMSE 2,312 → 1,961 EUR without it); model switched to random forest.
+  - New notebooks: `02_classification_experiments` (9 algorithms, CV schemes, FE ablation, selection, tuning, threshold), `03_regression_experiments` (7 algorithms, log vs raw, coherence with classifier), `04_explainability` (SHAP + LIME, both models, 3 example customers), `05_open_ended` (calibration, stability over time, spend ranges, customer action list → `results/open_ended/customer_segments.csv`). `01_eda_cleaning` got a section on `clientes.csv`.
+  - Results: classification CV F1 0.735 / AUC 0.785, threshold 0.47; regression holdout RMSE 2,515 EUR, R² 0.41.
+  - Client interface also prints the expected spend (P × spend).
+- **Next:** Kaggle check (baseline + new submission), probability calibration (optional), split notebooks between members for the defence, final reproducibility run on a clean clone, zip.
+- **Threshold fix (evening):** Kaggle 0.780 vs baseline 0.764. Cause: the threshold (0.47) was chosen on nested-CV probabilities (other hyperparameters) and on old data with fewer returners. Now: `class_weight` removed (better calibrated probabilities); the saved model's threshold is chosen on a chronological CV over all labelled data → 0.43 (holdout F1 0.77 → 0.79). Kaggle: 0.79807 (`kaggle_submissions/2026-12-14_rf_no_classweight_thr0.43_0.79807.csv`).
+- **Ensemble (night):** recency weighting of training purchases and training on the last 3/5 years tested: no gain (rejected). Soft-voting ensemble RF + LogReg + XGB: best CV ROC-AUC (0.790 vs 0.778 for RF), nested-CV F1 0.744, holdout F1 0.78. Now the configured model (`type: soft_voting`), tuned with nested CV; SHAP for the ensemble = mean of the members' SHAP values. File: `kaggle_submissions/2026-12-14_ensemble_rf_lr_xgb_thr0.44.csv`.
+

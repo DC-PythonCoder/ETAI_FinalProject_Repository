@@ -68,7 +68,7 @@ def tune_pipeline(pipeline, X, y, cv, scorer: str, search_space: dict, n_trials:
         return scores.mean()
 
     study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=random_state))
-    study.optimize(objective, n_trials=n_trials, show_progress_bar=True)
+    study.optimize(objective, n_trials=n_trials, show_progress_bar=False)
     best_pipeline = clone(pipeline).set_params(**study.best_params)
     return best_pipeline, study
 

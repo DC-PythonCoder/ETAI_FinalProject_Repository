@@ -94,6 +94,14 @@ common:
       numeric_strategy: median
       categorical_strategy: most_frequent
 
+  # Feature engineering (src/features.py), everything computable at purchase time.
+  # Ablation in notebooks/02 and 03: random forest ROC-AUC +0.006 in 5/5 folds (F1 unchanged);
+  # lowers the RMSE of every regressor (random forest 2,020 -> 1,961 EUR).
+  features:
+    engineered: [rhythm, trend, basket, calendar]   # groups defined in src/features.py
+    customer_history: true        # customer's own past return rate / spend, from outcomes already known (>= 90 days old)
+    clientes: true                # customer_since_year + commercial_region from clientes.csv
+
   # The target looks 90 days ahead, so a training purchase closer than 90 days to the
   # validation period already "sees" it. Every split therefore leaves a 90-day gap.
   test_set:
@@ -118,22 +126,37 @@ classification:
     k: 30
 
   model:
-    type: random_forest           # logistic_regression | naive_bayes | decision_tree | random_forest | oblique_random_forest
-                                  # | adaboost | gradient_boosting | hist_gradient_boosting | xgboost
-    params: {n_estimators: 200, random_state: 42, n_jobs: -1, class_weight: balanced}
-    # Default params used for the other models:
-    # logistic_regression:    {max_iter: 2000, class_weight: balanced}
+    # Soft-voting ensemble: the mean of three probabilities. Chosen in notebooks/02 (section 8):
+    # best chronological-CV ROC-AUC (0.789 vs 0.783 for the random forest alone, same untuned members). Members are
+    # different kinds of model (bagged trees, linear, boosted trees), so their errors differ.
+    type: soft_voting
+    members:
+      - name: rf
+        type: random_forest
+        params: {n_estimators: 300, max_depth: 25, min_samples_leaf: 57, max_features: sqrt, random_state: 42, n_jobs: -1}
+        feature_selection: {enabled: true, k: 71}
+      - name: lr
+        type: logistic_regression
+        params: {C: 0.1, max_iter: 3000}
+      - name: xgb
+        type: xgboost
+        params: {n_estimators: 300, learning_rate: 0.03, max_depth: 3, subsample: 0.8, colsample_bytree: 0.8,
+                 min_child_weight: 10, random_state: 42, n_jobs: -1}
+    # No class_weight anywhere: "balanced" pushed probabilities below the real return rate
+    # (notebook 05), and the decision threshold already handles the class balance for F1.
+    # Single models used in the comparisons (type + params):
+    # logistic_regression:    {max_iter: 2000}
     # naive_bayes:            {}
-    # decision_tree:          {random_state: 42, class_weight: balanced}
-    # random_forest:          {n_estimators: 200, random_state: 42, n_jobs: -1, class_weight: balanced}
+    # decision_tree:          {random_state: 42}
+    # random_forest:          {n_estimators: 200, random_state: 42, n_jobs: -1}
     # oblique_random_forest:  {n_estimators: 200, n_components: 10, random_state: 42, n_jobs: -1}
     # adaboost:               {max_depth: 1, n_estimators: 200, learning_rate: 1.0, random_state: 42}
-    # hist_gradient_boosting: {random_state: 42, class_weight: balanced}
+    # hist_gradient_boosting: {random_state: 42}
     # gradient_boosting:      {random_state: 42}
     # xgboost:                {n_estimators: 300, learning_rate: 0.05, max_depth: 4, random_state: 42, n_jobs: -1}
 
   threshold:
-    optimize: true                # pick the F1-optimal threshold on out-of-fold predictions
+    optimize: true                # pick the F1-optimal threshold on out-of-fold predictions of the FINAL hyperparameters
     grid: [0.10, 0.90, 0.01]      # start, stop, step
     default: 0.5                  # used when optimize is false
 
@@ -144,6 +167,15 @@ classification:
     random_state: 42
     # Keys are Pipeline parameter names. Types: int / float (low, high, log) or categorical (choices).
     search_spaces:
+      soft_voting:
+        rf__select__k: {type: int, low: 30, high: 120}
+        rf__model__max_depth: {type: int, low: 5, high: 30}
+        rf__model__min_samples_leaf: {type: int, low: 5, high: 100, log: true}
+        lr__model__C: {type: float, low: 0.01, high: 10.0, log: true}
+        xgb__model__n_estimators: {type: int, low: 100, high: 500, log: true}
+        xgb__model__learning_rate: {type: float, low: 0.01, high: 0.1, log: true}
+        xgb__model__max_depth: {type: int, low: 2, high: 6}
+        xgb__model__min_child_weight: {type: float, low: 1.0, high: 30.0, log: true}
       logistic_regression:
         model__C: {type: float, low: 0.0001, high: 100.0, log: true}
         model__class_weight: {type: categorical, choices: [null, balanced]}
@@ -203,7 +235,7 @@ classification:
     scoreboard: results/classification/runs.csv
     model_path: results/classification/classifier.joblib
     predictions: results/classification/classification_predictions.csv
-    kaggle: results/classification/kaggle_submission.csv
+    kaggle: kaggle_submissions/kaggle_submission.csv   # latest pipeline output = file to upload
 
 
 regression:
@@ -225,38 +257,47 @@ regression:
     k: 30
 
   model:
-    type: xgboost                 # ridge | decision_tree | random_forest | extra_trees
+    type: random_forest           # ridge | decision_tree | random_forest | extra_trees
                                   # | gradient_boosting | hist_gradient_boosting | xgboost
-    params: {n_estimators: 300, learning_rate: 0.05, max_depth: 4, random_state: 42, n_jobs: -1}
-    log_target: true              # fit on log1p(spend): the target is heavily right-skewed
+    params: {n_estimators: 300, min_samples_leaf: 10, random_state: 42, n_jobs: -1}
+    # log1p target was tested and rejected: it predicts a median-like value and
+    # underestimates the mean spend (random forest RMSE 2,312 vs 1,961 EUR).
+    log_target: false
 
   tuning:
     enabled: true
     n_trials: 30
     n_splits: 2                   # inner chronological folds
     random_state: 42
+    # Keys use model__<param>; `model__regressor__` is added automatically when log_target is true.
     search_spaces:
       ridge:
-        model__regressor__alpha: {type: float, low: 0.01, high: 100.0, log: true}
-        select__k: {type: int, low: 10, high: 40}
+        model__alpha: {type: float, low: 0.01, high: 100.0, log: true}
+        select__k: {type: int, low: 10, high: 60}
       random_forest:
-        model__regressor__max_depth: {type: int, low: 3, high: 30}
-        model__regressor__min_samples_leaf: {type: int, low: 1, high: 50}
-        model__regressor__max_features: {type: categorical, choices: [sqrt, 0.5, 1.0]}
-        select__k: {type: int, low: 10, high: 40}
+        model__max_depth: {type: int, low: 3, high: 30}
+        model__min_samples_leaf: {type: int, low: 1, high: 50, log: true}
+        model__max_features: {type: categorical, choices: [sqrt, 0.5, 1.0]}
+        select__k: {type: int, low: 10, high: 60}
+      extra_trees:
+        model__max_depth: {type: int, low: 3, high: 30}
+        model__min_samples_leaf: {type: int, low: 1, high: 50, log: true}
+        model__max_features: {type: categorical, choices: [sqrt, 0.5, 1.0]}
+        select__k: {type: int, low: 10, high: 60}
       hist_gradient_boosting:
-        model__regressor__max_iter: {type: int, low: 50, high: 400}
-        model__regressor__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
-        model__regressor__max_leaf_nodes: {type: int, low: 5, high: 40}
-        select__k: {type: int, low: 10, high: 40}
+        model__max_iter: {type: int, low: 50, high: 400}
+        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__max_leaf_nodes: {type: int, low: 5, high: 40}
+        model__min_samples_leaf: {type: int, low: 5, high: 100, log: true}
+        select__k: {type: int, low: 10, high: 60}
       xgboost:
-        model__regressor__n_estimators: {type: int, low: 50, high: 500}
-        model__regressor__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
-        model__regressor__max_depth: {type: int, low: 2, high: 8}
-        model__regressor__min_child_weight: {type: float, low: 1.0, high: 30.0, log: true}
-        model__regressor__subsample: {type: float, low: 0.6, high: 1.0}
-        model__regressor__colsample_bytree: {type: float, low: 0.6, high: 1.0}
-        select__k: {type: int, low: 10, high: 40}
+        model__n_estimators: {type: int, low: 50, high: 500}
+        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__max_depth: {type: int, low: 2, high: 8}
+        model__min_child_weight: {type: float, low: 1.0, high: 30.0, log: true}
+        model__subsample: {type: float, low: 0.6, high: 1.0}
+        model__colsample_bytree: {type: float, low: 0.6, high: 1.0}
+        select__k: {type: int, low: 10, high: 60}
 
   output:
     results_dir: results/regression

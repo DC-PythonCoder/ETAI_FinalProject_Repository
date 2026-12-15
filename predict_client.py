@@ -6,7 +6,8 @@ Client interface: predictions for one new purchase.
 The JSON holds the fields of one purchase (as in test.csv). History fields that are unknown,
 e.g. for a first-time customer, can be left out: the fitted imputers fill them.
 Prints the probability of a repeat purchase within 90 days, the 0/1 decision (saved
-F1-optimal threshold) and the expected spend in the next 90 days.
+F1-optimal threshold), the spend if the customer returns, the predicted spend (0 when the
+decision is 0, so it agrees with the decision) and the probability-weighted expected spend.
 Both models must be trained first (main_classification.py and main_regression.py).
 """
 import argparse
@@ -41,6 +42,8 @@ def predict_purchase(input_json: str, config_path: str = "config.yaml") -> dict:
         "repeat_purchase_90d": returning,
         "spend_if_returns_eur": round(spend_if_returns, 2),
         "predicted_spend_next_90d_eur": round(spend_if_returns, 2) if returning else 0.0,
+        # probability-weighted spend, useful to rank customers by value
+        "expected_spend_next_90d_eur": round(probability * spend_if_returns, 2),
     }
 
 

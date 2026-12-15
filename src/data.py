@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from src.cleaning import clean_dataset, drop_duplicate_rows, drop_invalid_training_rows
-from src.features import feature_columns
+from src.features import build_features
 
 
 def load_data(path: str) -> pd.DataFrame:
@@ -13,10 +13,10 @@ def load_data(path: str) -> pd.DataFrame:
     return pd.read_csv(path)
 
 
-def load_training_data(config: dict) -> pd.DataFrame:
+def load_labelled_history(config: dict) -> pd.DataFrame:
     """
-    Labelled purchases ready for modelling: cleaned, without the empty rows and duplicates,
-    sorted by purchase date (required by the chronological splits).
+    Cleaned labelled purchases (train.csv without the empty rows and duplicates), sorted by
+    date. Used for training and as the customers' known history when predicting.
     """
     df = clean_dataset(load_data(config["data"]["path"]), config["diagnostics"])
     df = drop_invalid_training_rows(df, config["diagnostics"])
@@ -24,11 +24,24 @@ def load_training_data(config: dict) -> pd.DataFrame:
     return df.sort_values(config["data"]["date_column"], kind="stable")
 
 
+def _clientes(config: dict):
+    if not config.get("features", {}).get("clientes", False):
+        return None
+    return load_data(config["data"]["clientes_path"])
+
+
+def load_training_data(config: dict) -> pd.DataFrame:
+    """Labelled purchases ready for modelling, with the engineered features, sorted by date."""
+    df = load_labelled_history(config)
+    return build_features(df, config.get("features"), history=df, clientes=_clientes(config))
+
+
 def load_new_data(config: dict, input_json: str = None) -> pd.DataFrame:
     """
     Purchases to predict: test.csv, or one purchase from a JSON file. Cleaned with the same
-    rules as training, never dropping a row. In a JSON purchase, unknown history fields may be
-    left out; they become missing and the fitted imputers fill them.
+    rules as training, never dropping a row; history features come from train.csv only.
+    In a JSON purchase, unknown fields may be left out: they become missing and the fitted
+    imputers fill them.
     """
     if input_json is not None:
         with open(input_json, encoding="utf-8") as handle:
@@ -40,12 +53,15 @@ def load_new_data(config: dict, input_json: str = None) -> pd.DataFrame:
     if len(df) != len(raw):
         raise ValueError("Prediction cleaning changed the row count.")
 
-    sources = config["preprocessing"].get("missing_indicator_sources", [])
-    needed = [c for c in feature_columns(config["preprocessing"]) if not c.endswith("_was_missing")]
-    needed += [c for c in sources if c not in needed]
-    for col in needed:
+    for col in config["raw_features"] + ["customer_id", "purchase_date"]:
         if col not in df.columns:
             if input_json is None:
                 raise ValueError(f"Missing column in {config['data']['new_path']}: {col}")
             df[col] = np.nan
-    return df
+    df["purchase_date"] = pd.to_datetime(df["purchase_date"], errors="coerce")
+
+    out = build_features(df, config.get("features"), history=load_labelled_history(config),
+                         clientes=_clientes(config))
+    if len(out) != len(raw):
+        raise ValueError("Feature building changed the row count.")
+    return out

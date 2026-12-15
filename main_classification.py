@@ -8,7 +8,7 @@ Classification: will the customer buy again within 90 days of this purchase?
 Training: load and clean train.csv -> lock the latest 20% as an internal holdout (90-day gap)
 -> chronological CV on the development rows -> [optional: Optuna tuning, estimated with nested
 CV] -> F1-optimal threshold from out-of-fold probabilities -> holdout evaluation
--> refit on all labelled rows and save.
+-> refit on all labelled rows; deployment threshold from a chronological CV over all labelled rows; save.
 """
 import argparse
 from datetime import datetime
@@ -73,7 +73,7 @@ def train(config: dict) -> None:
     data_cfg, prep_cfg = config["data"], config["preprocessing"]
 
     df = load_training_data(config)
-    X, y, _ = split_features_target(df, data_cfg, prep_cfg)
+    X, y, extras_all = split_features_target(df, data_cfg, prep_cfg)
     print(f"Valid labelled purchases: {len(df)}")
 
     dev_df, holdout_df, cutoff = chronological_holdout(
@@ -142,12 +142,18 @@ def train(config: dict) -> None:
         print("  Chosen hyperparameters:")
         for name, value in study.best_params.items():
             shown = f"{value:.4g}" if isinstance(value, float) else value
-            print(f"    {name.replace('model__', ''):<20s} {shown}")
+            print(f"    {name.replace('model__', ''):<28s} {shown}")
         report += "\n\n" + tuning_report(study, final_scores, selection_metric)
 
     # Decision threshold for F1 (the Kaggle metric), chosen on development out-of-fold
-    # probabilities only; the holdout is not used.
+    # probabilities only; the holdout is not used. After tuning, the nested-CV probabilities
+    # come from fold-specific hyperparameters, so the threshold is chosen on a CV of the
+    # final hyperparameters instead (same folds).
     thr_cfg = config.get("threshold", {})
+    if tuning_enabled:
+        _, oof_proba = cross_validate_pipeline(pipeline, X_dev, y_dev, cv,
+                                               {selection_metric: scorers[selection_metric]},
+                                               selection_metric, n_jobs)
     if thr_cfg.get("optimize", True):
         threshold, oof_f1 = best_threshold(y_dev, oof_proba, tuple(thr_cfg.get("grid", (0.10, 0.90, 0.01))))
         print(f"\nF1-optimal threshold (out-of-fold): {threshold:.2f}  (F1 {oof_f1:.3f})")
@@ -159,7 +165,8 @@ def train(config: dict) -> None:
     print(f"\nAll metrics ({'tuned model' if tuning_enabled else 'default hyperparameters'}, mean ± std)")
     for name in metrics:
         print(f"  {name:<18s} {final_scores[name].mean():.3f} ± {final_scores[name].std(ddof=1):.3f}")
-    report += "\n\nOut-of-fold predictions:\n" + oof_classification_report(y_dev, oof_proba, threshold)
+    report += ("\n\nOut-of-fold predictions (final hyperparameters):\n"
+               + oof_classification_report(y_dev, oof_proba, threshold))
 
     # Internal holdout: model fitted on the development rows, scored once on the latest purchases.
     pipeline.fit(X_dev, y_dev)
@@ -167,8 +174,14 @@ def train(config: dict) -> None:
     print("\nInternal chronological holdout:\n" + holdout_report)
     report += "\n\nInternal chronological holdout:\n" + holdout_report
 
-    selector = pipeline.named_steps["select"]
-    if selector != "passthrough":
+    selector = pipeline.named_steps["select"] if hasattr(pipeline, "named_steps") else "passthrough"
+    if not hasattr(pipeline, "named_steps"):
+        selection_text = "Ensemble members: " + ", ".join(
+            f"{name} ({type(m.named_steps['model']).__name__}, "
+            f"{'k=' + str(m.named_steps['select'].k) if m.named_steps['select'] != 'passthrough' else 'all features'})"
+            for name, m in pipeline.named_estimators_.items())
+        selected_k = "members"
+    elif selector != "passthrough":
         names = pipeline.named_steps["prep"].get_feature_names_out()
         kept = names[selector.get_support()].tolist()
         selection_text = (f"Feature selection: ANOVA F-test, {len(kept)}/{len(names)} features retained\n"
@@ -183,7 +196,7 @@ def train(config: dict) -> None:
            "params": str(config["model"].get("params")),
            "tuned_params": str(study.best_params) if study is not None else "",
            "metric": selection_metric, "mean": final_scores["validation"].mean(),
-           "fs_method": "anova_f" if selector != "passthrough" else "none", "fs_k": selected_k,
+           "fs_method": "anova_f" if selected_k not in ("all", "members") else selected_k, "fs_k": selected_k,
            "std": final_scores["validation"].std(ddof=1), "untuned": untuned, "floor": floor,
            "threshold": threshold,
            **{f"fold_{i}": s for i, s in enumerate(final_scores["validation"], start=1)}}
@@ -193,10 +206,23 @@ def train(config: dict) -> None:
     report += f"\n\nScoreboard:\n{board}\n"
 
     # Final model for test predictions: the chosen pipeline refitted on every labelled purchase.
+    # Its threshold comes from a chronological CV over ALL labelled purchases (same model,
+    # same rule as above), so it also reflects the most recent period, where the return rate
+    # is higher. The holdout report above keeps the development-only threshold.
+    final_threshold = threshold
+    if thr_cfg.get("optimize", True):
+        cv_all = build_cv(cv_cfg, extras_all["purchase_date"], seed=seed)
+        _, oof_all = cross_validate_pipeline(pipeline, X, y, cv_all,
+                                             {selection_metric: scorers[selection_metric]}, selection_metric, n_jobs)
+        final_threshold, final_f1 = best_threshold(y, oof_all, tuple(thr_cfg.get("grid", (0.10, 0.90, 0.01))))
+        print(f"Deployment threshold (CV on all labelled purchases): {final_threshold:.2f}  (F1 {final_f1:.3f})")
+        report += (f"\nDeployment threshold, F1-optimal on out-of-fold probabilities of a chronological CV "
+                   f"over all {len(X)} labelled purchases: {final_threshold:.2f} (F1 {final_f1:.3f})\n")
+
     final_model = clone(pipeline).fit(X, y)
     model_path = Path(config["output"]["model_path"])
     model_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"pipeline": final_model, "threshold": threshold}, model_path)
+    joblib.dump({"pipeline": final_model, "threshold": final_threshold}, model_path)
     report += f"\nFinal classifier fitted on all {len(X)} valid labelled purchases.\n"
     print(f"Saved classifier: {model_path}")
 

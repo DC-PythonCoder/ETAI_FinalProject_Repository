@@ -3,6 +3,8 @@ import copy
 
 import yaml
 
+from src.features import extend_preprocessing_config
+
 TASKS = ("classification", "regression")
 
 
@@ -25,4 +27,8 @@ def load_config(task: str, path: str = "config.yaml") -> dict:
         raw = yaml.safe_load(handle)
     config = _merge(raw.get("common", {}), raw[task])
     config["task"] = task
+    # Raw input columns (as in train/test.csv), before engineered features are appended.
+    prep = config["preprocessing"]
+    config["raw_features"] = prep["numeric_features"] + prep["categorical_features"]
+    config["preprocessing"] = extend_preprocessing_config(prep, config.get("features"))
     return config

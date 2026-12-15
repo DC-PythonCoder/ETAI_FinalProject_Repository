@@ -30,7 +30,7 @@ See `notebooks/01_eda_cleaning.ipynb` for detailed diagnostics. Do **not** overw
 
 | Generated file | Contents |
 | --- | --- |
-| `results/classification/kaggle_submission.csv` | **986 rows**, exactly `ID,repeat_purchase_90d`. **Upload to Kaggle.** |
+| `kaggle_submissions/kaggle_submission.csv` | **986 rows**, exactly `ID,repeat_purchase_90d`. **Upload to Kaggle.** |
 | `results/classification/classification_predictions.csv` | All test IDs, binary decisions, and return probabilities. |
 | `results/regression/regression_predictions.csv` | `ID,repeat_purchase_90d,spend_next_90d` for **predicted returners only**; not uploaded to Kaggle. |
 
