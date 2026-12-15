@@ -25,7 +25,7 @@ from src.evaluate import (
     best_threshold, build_scorers, cross_validate_pipeline, cv_report, oof_classification_report,
 )
 from src.features import split_features_target
-from src.model import build_pipeline
+from src.model import build_pipeline, selected_feature_names
 from src.results import save_run, save_scores, scoreboard
 from src.tuning import nested_cross_validate, tune_pipeline, tuning_report
 from src.validation import build_cv, chronological_holdout, cv_label
@@ -182,8 +182,8 @@ def train(config: dict) -> None:
             for name, m in pipeline.named_estimators_.items())
         selected_k = "members"
     elif selector != "passthrough":
-        names = pipeline.named_steps["prep"].get_feature_names_out()
-        kept = names[selector.get_support()].tolist()
+        names = pipeline[:-2].get_feature_names_out()
+        kept = selected_feature_names(pipeline)
         selection_text = (f"Feature selection: ANOVA F-test, {len(kept)}/{len(names)} features retained\n"
                           + "\n".join(f"  - {n}" for n in kept))
         selected_k = selector.k

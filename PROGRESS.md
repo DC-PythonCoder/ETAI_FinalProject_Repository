@@ -11,8 +11,8 @@
 | --- | --- | --- |
 | EDA | **Done** | Include the notebook's relevant findings and plots in the submission. |
 | Data cleaning | **Done** | `1,000,000,000` sentinels now become missing (31 train / 4 test rows); duplicate check now ignores the row ID. Cleaning code in `src/cleaning.py`. |
-| Missing values | **Implemented** | Median/mode imputation, missingness indicators and repair of some prior means. Compare alternatives. Can be better alternatives from new chapters of ETAI theoretical classes. |
-| Outliers | **Explored in EDA but Missing besides robust scaler** | Histograms/boxplots and robust scaling exist; but no actual specific outlier implementation. Again Can be better alternatives from new chapters of ETAI theoretical classes. |
+| Missing values | **Done** | Median vs KNN vs iterative (MICE-style) compared (notebooks 02/03, section 5). Classification: median; regression: iterative. |
+| Outliers | **Done** | Clipping (1–99%) and Isolation Forest anomaly score implemented and compared; neither improves the final models, so not used (`preprocessing.outliers.method: none`). |
 | Classification | **Done** | Chronological CV with 90-day gap; 9 algorithms + ensembles compared (notebook 02); final model: soft-voting ensemble RF + LogReg + XGB, CV ROC-AUC 0.790. |
 | Regression | **Done** | 7 algorithms compared (notebook 03); random forest, raw target; holdout RMSE 2,515 EUR, R² 0.41. |
 | Feature selection | **Implemented; improve** | `SelectKBest` for both tasks; compare with no selection and assess if needs improvement for other better feature selection methods. |
@@ -86,5 +86,16 @@ Note: Several of these features are already provided in the dataset. The main ne
   - Client interface also prints the expected spend (P × spend).
 - **Next:** Kaggle check (baseline + new submission), probability calibration (optional), split notebooks between members for the defence, final reproducibility run on a clean clone, zip.
 - **Threshold fix (evening):** Kaggle 0.780 vs baseline 0.764. Cause: the threshold (0.47) was chosen on nested-CV probabilities (other hyperparameters) and on old data with fewer returners. Now: `class_weight` removed (better calibrated probabilities); the saved model's threshold is chosen on a chronological CV over all labelled data → 0.43 (holdout F1 0.77 → 0.79). Kaggle: 0.79807 (`kaggle_submissions/2026-12-14_rf_no_classweight_thr0.43_0.79807.csv`).
-- **Ensemble (night):** recency weighting of training purchases and training on the last 3/5 years tested: no gain (rejected). Soft-voting ensemble RF + LogReg + XGB: best CV ROC-AUC (0.790 vs 0.778 for RF), nested-CV F1 0.744, holdout F1 0.78. Now the configured model (`type: soft_voting`), tuned with nested CV; SHAP for the ensemble = mean of the members' SHAP values. File: `kaggle_submissions/2026-12-14_ensemble_rf_lr_xgb_thr0.44.csv`.
+- **Ensemble (night):** recency weighting of training purchases and training on the last 3/5 years tested: no gain (rejected). Soft-voting ensemble RF + LogReg + XGB: best CV ROC-AUC (0.790 vs 0.778 for RF), nested-CV F1 0.744, holdout F1 0.78. Now the configured model (`type: soft_voting`), tuned with nested CV; SHAP for the ensemble = mean of the members' SHAP values. Kaggle public 0.79197 (RF alone: 0.79807); the two files differ on 6% of rows, so on ~296 public rows this gap is a handful of purchases.
 
+### 15 Dec progress (branch `vika`)
+- **Kaggle:** ensemble (RF + LogReg + XGB, thr 0.44) scored 0.79197 vs 0.79807 for RF alone. The two files differ in only 57 of 986 rows (~17 in the public 30%), mostly because the ensemble predicts "returns" less often (71.6% vs 76.6%). Our own validation still favours the ensemble (CV ROC-AUC 0.790 vs 0.778, holdout F1 0.78 vs 0.77), so it stays in the pipeline. We stop tuning against the public leaderboard (~296 rows, noise ±0.02).
+  - **Before the deadline:** select both as final submissions: the ensemble (= pipeline output, required) and RF 0.79807 (best public). Victoriya must join the Kaggle team ATI_Group_01.
+- **Preprocessing comparison** (gap in the grading criteria, "pipeline-dependent preprocessing"):
+  - New options in `src/preprocessing.py`, all fitted inside the folds and switched in `config.yaml`: KNN and iterative (MICE-style) imputation; outlier treatment by clipping (1–99%) or an Isolation Forest anomaly score. Rows are never removed (every test purchase needs a prediction).
+  - Bug fixed: `encoder: target` crashed with the installed scikit-learn.
+  - Classification (notebook 02, section 5): no option helps the random forest or the final ensemble; count encoding hurts the linear model (AUC 0.783 → 0.752). Kept: median, one-hot, robust, no outlier treatment.
+  - Regression (notebook 03, section 5): iterative imputation lowers RMSE in 4/5 folds and on the holdout → used for regression only. Clipping helps Ridge (R² 0.15 → 0.25) but not the forest, so not used. New regression holdout: RMSE 2,489 EUR, MAE 1,257 EUR, R² 0.42 (was 2,515 / 0.41).
+  - Classifier and Kaggle file unchanged (no new submission needed).
+- Notebooks 02–05 rerun and conclusions updated; README updated; terminal pipeline and client interface checked end to end.
+- **Next:** reproducibility check on a clean clone, merge `vika` into `main` with Diogo, split notebooks between members for the defence, zip.

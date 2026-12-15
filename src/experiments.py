@@ -48,11 +48,12 @@ def development_split(df: pd.DataFrame, config: dict):
 
 def evaluate_variant(dev: pd.DataFrame, config: dict, model: str, params: dict = None,
                      features: dict = None, feature_selection: dict = None, cv_scheme: str = None,
-                     log_target: bool = False, return_oof: bool = False):
+                     log_target: bool = False, return_oof: bool = False, preprocessing: dict = None):
     """
     Cross-validate one variant on the development rows and return a dict of scores.
 
-    `features` / `feature_selection` / `cv_scheme` override the config (None = as in config).
+    `features` / `feature_selection` / `cv_scheme` / `preprocessing` override the config
+    (None = as in config).
     Classification: F1 at 0.5, F1 at the F1-optimal out-of-fold threshold, ROC-AUC, average
     precision. Regression: RMSE, MAE, R² (means over folds).
     """
@@ -65,6 +66,12 @@ def evaluate_variant(dev: pd.DataFrame, config: dict, model: str, params: dict =
         cfg["preprocessing"] = extend_preprocessing_config(base_prep, features)
     if cv_scheme is not None:
         cfg["cv"]["scheme"] = cv_scheme
+    if preprocessing:                                   # e.g. {"encoder": "target"} or {"outliers": {...}}
+        for key, value in preprocessing.items():
+            if isinstance(value, dict) and isinstance(cfg["preprocessing"].get(key), dict):
+                cfg["preprocessing"][key] = {**cfg["preprocessing"][key], **value}
+            else:
+                cfg["preprocessing"][key] = value
     fs = feature_selection if feature_selection is not None else cfg.get("feature_selection", {})
     defaults = CLASSIFIER_DEFAULTS if task == "classification" else REGRESSOR_DEFAULTS
     params = defaults.get(model, {}) if params is None else params

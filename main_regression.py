@@ -24,7 +24,7 @@ from src.config import load_config
 from src.data import load_data, load_new_data, load_training_data
 from src.evaluate import build_scorers, cross_validate_pipeline, cv_report, regression_report
 from src.features import split_features_target
-from src.model import build_pipeline, search_space_for
+from src.model import build_pipeline, selected_feature_names, search_space_for
 from src.results import save_run, save_scores, scoreboard
 from src.tuning import nested_cross_validate, tune_pipeline, tuning_report
 from src.validation import build_cv, chronological_holdout, cv_label
@@ -163,8 +163,8 @@ def train(config: dict) -> None:
 
     selector = pipeline.named_steps["select"]
     if selector != "passthrough":
-        names = pipeline.named_steps["prep"].get_feature_names_out()
-        kept = names[selector.get_support()].tolist()
+        names = pipeline[:-2].get_feature_names_out()
+        kept = selected_feature_names(pipeline)
         selection_text = (f"Feature selection: regression F-test, {len(kept)}/{len(names)} features retained\n"
                           + "\n".join(f"  - {n}" for n in kept))
         selected_k = selector.k

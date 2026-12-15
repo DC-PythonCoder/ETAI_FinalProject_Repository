@@ -27,7 +27,7 @@ from sklearn.dummy import DummyClassifier
 from sklearn.feature_selection import SelectKBest, f_classif
 from xgboost import XGBClassifier
 
-from src.preprocessing import build_preprocessor
+from src.preprocessing import AnomalyScore, build_preprocessor
 
 
 def build_model(model_config: dict, task: str = "classification"):
@@ -100,11 +100,16 @@ def build_pipeline(preprocessing_config: dict, model_config: dict,
         else "passthrough"
     )
 
-    return Pipeline([
-        ("prep", build_preprocessor(preprocessing_config, task=task, seed=seed)),
-        ("select", selector),
-        ("model", build_model(model_config, task=task)),
-    ])
+    steps = [("prep", build_preprocessor(preprocessing_config, task=task, seed=seed))]
+    if (preprocessing_config.get("outliers", {}) or {}).get("method") == "isolation_forest":
+        steps.append(("anomaly", AnomalyScore(random_state=seed)))
+    steps += [("select", selector), ("model", build_model(model_config, task=task))]
+    return Pipeline(steps)
+
+
+def selected_feature_names(pipeline) -> list:
+    """Names of the inputs the final estimator receives (after preprocessing and selection)."""
+    return list(pipeline[:-1].get_feature_names_out())
 
 def adaboost(max_depth: int = 1, **params):
     """

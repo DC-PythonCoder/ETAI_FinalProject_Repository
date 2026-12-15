@@ -46,7 +46,7 @@ common:
 
   # Every step below is fitted on training rows only, inside the sklearn Pipeline.
   preprocessing:
-    encoder: onehot               # onehot | ordinal | count | target
+    encoder: onehot               # onehot | ordinal | count | target (count hurts the linear model, notebook 02)
     scaler: robust                # none | standard | minmax | robust
     numeric_features:
       - Total a Pagar
@@ -90,9 +90,15 @@ common:
       - prior_mean_gap_days
       - prior_std_gap_days
       - transport_method
+    # Alternatives compared in notebooks/02 (section 5) and 03 (section 5): KNN / iterative
+    # (MICE-style) imputation, target / count encoding, standard scaling, clipping and an
+    # Isolation Forest anomaly score. None improved the final models, so the simplest is kept.
     imputation:
-      numeric_strategy: median
+      numeric_strategy: median      # median | mean | knn | iterative
       categorical_strategy: most_frequent
+    outliers:
+      method: none                  # none | clip (winsorise to clip_quantiles) | isolation_forest (adds an anomaly score)
+      clip_quantiles: [0.01, 0.99]
 
   # Feature engineering (src/features.py), everything computable at purchase time.
   # Ablation in notebooks/02 and 03: random forest ROC-AUC +0.006 in 5/5 folds (F1 unchanged);
@@ -243,6 +249,13 @@ regression:
     target: spend_next_90d
     # produced by `python main_classification.py --predict`
     classification_predictions: results/classification/classification_predictions.csv
+
+  # Regression only: MICE-style iterative imputation lowered the random forest's RMSE in 4 of 5
+  # folds (1,961 -> 1,939 EUR; corrected t-test p = 0.13) and on the holdout (2,511 -> 2,492 EUR).
+  # Small but consistent, so it is used here; classification keeps the median (notebook 02, section 5).
+  preprocessing:
+    imputation:
+      numeric_strategy: iterative
 
   cv:
     scheme: chronological

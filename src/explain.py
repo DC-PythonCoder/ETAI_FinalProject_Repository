@@ -26,11 +26,9 @@ def _clean_name(name: str) -> str:
 
 def model_inputs(pipeline, X: pd.DataFrame) -> pd.DataFrame:
     """What the final estimator sees: X preprocessed and reduced to the selected features."""
-    prep, select = pipeline.named_steps["prep"], pipeline.named_steps["select"]
-    Z = prep.transform(X)
-    names = prep.get_feature_names_out()
-    if select != "passthrough":
-        Z, names = select.transform(Z), names[select.get_support()]
+    head = pipeline[:-1]                       # every step except the estimator
+    Z = head.transform(X)
+    names = head.get_feature_names_out()
     return pd.DataFrame(Z, columns=[_clean_name(n) for n in names], index=X.index)
 
 
