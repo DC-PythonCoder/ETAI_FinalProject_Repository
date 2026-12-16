@@ -165,9 +165,9 @@ def train(config: dict) -> None:
     if selector != "passthrough":
         names = pipeline[:-2].get_feature_names_out()
         kept = selected_feature_names(pipeline)
-        selection_text = (f"Feature selection: regression F-test, {len(kept)}/{len(names)} features retained\n"
+        selection_text = (f"Feature selection: {type(selector).__name__}, {len(kept)}/{len(names)} features retained\n"
                           + "\n".join(f"  - {n}" for n in kept))
-        selected_k = selector.k
+        selected_k = len(kept)
     else:
         selection_text, selected_k = "Feature selection: disabled (all features retained).", "all"
     report += "\n\n" + selection_text
@@ -177,7 +177,8 @@ def train(config: dict) -> None:
            "params": str(config["model"].get("params")),
            "tuned_params": str(study.best_params) if study is not None else "",
            "metric": selection_metric, "mean": final_scores["validation"].mean(),
-           "fs_method": "f_regression" if selector != "passthrough" else "none", "fs_k": selected_k,
+           "fs_method": config.get("feature_selection", {}).get("method", "kbest") if selector != "passthrough" else "none",
+           "fs_k": selected_k,
            "std": final_scores["validation"].std(ddof=1), "untuned": untuned, "floor": floor,
            "log_target": config["model"].get("log_target", False),
            **{f"fold_{i}": s for i, s in enumerate(final_scores["validation"], start=1)}}

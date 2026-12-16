@@ -17,7 +17,8 @@ src/
   features.py               feature engineering (rhythm, trend, basket, calendar, customer history, clientes) + feature matrix
   preprocessing.py          fitted preprocessing: imputation (median/KNN/iterative), outlier treatment (clipping, Isolation Forest score), encoding, scaling
   validation.py             chronological holdout and forward-chaining CV with a 90-day gap
-  model.py                  model zoo and Pipeline: prep -> SelectKBest -> model; soft-voting ensemble of such pipelines
+  selection.py              feature selectors: ANOVA / mutual-information filter, correlation filter, model-based (RF, L1), RFE, voting
+  model.py                  model zoo and Pipeline: prep -> select -> model; soft-voting ensemble of such pipelines
   tuning.py                 Optuna tuning + nested CV
   evaluate.py               metrics, F1-optimal threshold, reports, corrected paired t-test
   results.py                run reports and scoreboards in results/
@@ -40,7 +41,7 @@ Notebooks only analyse and explain; all reusable logic lives in `src/`, and the 
 
 | | Validation (chronological CV, 90-day gap) | Internal holdout (latest 20% of purchases) |
 |---|---|---|
-| Classification, soft-voting ensemble (random forest + logistic regression + XGBoost) | F1 0.744, ROC-AUC 0.790 ("everyone returns": F1 0.712) | F1 (returns) 0.78 with the development-only threshold 0.45; deployment threshold 0.44 |
+| Classification, soft-voting ensemble (random forest + logistic regression + XGBoost) | F1 0.743, ROC-AUC 0.792, average precision 0.843 ("everyone returns": F1 0.712) | F1 (returns) 0.77 with the development-only threshold 0.48; deployment threshold 0.46 |
 | Regression, random forest (iterative imputation), actual returners | RMSE 1,980 EUR, MAE 1,260 EUR (mean-prediction floor: RMSE 2,473) | RMSE 2,489 EUR, MAE 1,257 EUR, R² 0.42 |
 
 ## Setup (once per computer)
@@ -106,6 +107,7 @@ To use another configuration file: `--config path/to/config.yaml` (all three scr
 - **Classification** (notebook 02): F1 as selection metric (Kaggle metric), ROC-AUC and average precision to compare ranking, always against the "everyone returns" floor; 9 single algorithms compared, final model a soft-voting ensemble of random forest, logistic regression and XGBoost (best chronological-CV ROC-AUC); recency weighting tested and rejected; Optuna tuning of all three members with nested CV. Decision threshold: F1-optimal on out-of-fold probabilities of the final hyperparameters; for the internal holdout report it is chosen on development rows only, for the saved model on a chronological CV over all labelled rows (the return rate rises in recent years, so the latest period must count).
 - **Regression** (notebook 03): trained on returners with known spend only (3,425 rows), raw target (a `log1p` target was tested and underestimates the mean); random forest chosen among 7 algorithms; RMSE, MAE and R² on actual returners; applied only to predicted returners, so both outputs are coherent.
 - **Preprocessing** (notebooks 02 and 03, section 5): imputation (median / KNN / iterative MICE-style), encoding (one-hot / target / count), scaling and outlier treatment (none / clipping / Isolation Forest anomaly score) compared one at a time. Classification keeps median + one-hot + robust scaling, no outlier treatment (nothing improved the ensemble); regression uses iterative imputation (lower RMSE in 4/5 folds and on the holdout). Rows are never removed as outliers: every test purchase needs a prediction.
+- **Feature selection** (notebook 02, section 6; `src/selection.py`): filter (ANOVA, mutual information, correlation), embedded (random-forest importance, L1), wrapper (RFE) and voting selectors compared with a noise test, per-member CV and fold-to-fold stability. Each ensemble member has its own selector: random forest ANOVA filter (k tuned), logistic regression RFE (k tuned), XGBoost none. Regression keeps the F-test filter (notebook 03).
 - Imputation, outlier treatment, encoding, scaling and feature selection are fitted inside each training fold. Setting `tuning.enabled: true` runs Optuna, estimated honestly with nested CV.
 
 ## History of Kaggle submissions
@@ -136,5 +138,6 @@ After the cleaning, time-aware validation and feature changes (14/12):
 | 11 | 14/12 | `2026-12-14_rf_features_thr0.47_0.78048.csv` (RF, class_weight balanced, threshold from nested-CV probabilities) | 0.78048 |
 | 12 | 14/12 | `2026-12-14_rf_no_classweight_thr0.43_0.79807.csv` (RF, no class_weight, deployment threshold 0.43) | **0.79807** |
 | 13 | 14/12 | `2026-12-14_ensemble_rf_lr_xgb_thr0.44_0.79197.csv` (ensemble RF + LogReg + XGB, threshold 0.44) | 0.79197 |
+| 14 | 16/12 | `2026-12-16_ensemble_rfe_lr_thr0.46_0.80303.csv` (ensemble, per-member feature selection: RF ANOVA, LogReg RFE; threshold 0.46) | **0.80303** (best) |
 
 The public leaderboard uses about 30% of test.csv (~296 rows), so differences below ~0.02 are within noise. Scores of 0.95+ on the leaderboard are only reachable by using other test rows of the same customer, which the project rules forbid.

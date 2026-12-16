@@ -176,17 +176,19 @@ def train(config: dict) -> None:
 
     selector = pipeline.named_steps["select"] if hasattr(pipeline, "named_steps") else "passthrough"
     if not hasattr(pipeline, "named_steps"):
-        selection_text = "Ensemble members: " + ", ".join(
-            f"{name} ({type(m.named_steps['model']).__name__}, "
-            f"{'k=' + str(m.named_steps['select'].k) if m.named_steps['select'] != 'passthrough' else 'all features'})"
+        selection_text = "Ensemble members:\n" + "\n".join(
+            f"  {name}: {type(m.named_steps['model']).__name__}, "
+            + (f"{type(m.named_steps['select']).__name__} keeps {len(selected_feature_names(m))} of "
+               f"{len(m[:-2].get_feature_names_out())} inputs: " + ", ".join(selected_feature_names(m))
+               if m.named_steps['select'] != 'passthrough' else "all inputs")
             for name, m in pipeline.named_estimators_.items())
         selected_k = "members"
     elif selector != "passthrough":
         names = pipeline[:-2].get_feature_names_out()
         kept = selected_feature_names(pipeline)
-        selection_text = (f"Feature selection: ANOVA F-test, {len(kept)}/{len(names)} features retained\n"
+        selection_text = (f"Feature selection: {type(selector).__name__}, {len(kept)}/{len(names)} features retained\n"
                           + "\n".join(f"  - {n}" for n in kept))
-        selected_k = selector.k
+        selected_k = len(kept)
     else:
         selection_text, selected_k = "Feature selection: disabled (all features retained).", "all"
     report += "\n\n" + selection_text
@@ -196,7 +198,8 @@ def train(config: dict) -> None:
            "params": str(config["model"].get("params")),
            "tuned_params": str(study.best_params) if study is not None else "",
            "metric": selection_metric, "mean": final_scores["validation"].mean(),
-           "fs_method": "anova_f" if selected_k not in ("all", "members") else selected_k, "fs_k": selected_k,
+           "fs_method": (config.get("feature_selection", {}).get("method", "kbest") if selected_k not in ("all", "members")
+                         else selected_k), "fs_k": selected_k,
            "std": final_scores["validation"].std(ddof=1), "untuned": untuned, "floor": floor,
            "threshold": threshold,
            **{f"fold_{i}": s for i, s in enumerate(final_scores["validation"], start=1)}}

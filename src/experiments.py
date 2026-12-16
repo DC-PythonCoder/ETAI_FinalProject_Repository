@@ -145,3 +145,87 @@ def holdout_check(models: list, dev: pd.DataFrame, holdout: pd.DataFrame, config
     ph = fit_predict(train_rows(np.arange(len(X))), Xh)
     return {"cv_roc_auc": roc_auc_score(y[known], oof[known]), "cv_f1@thr": f1_cv, "threshold": thr,
             "holdout_roc_auc": roc_auc_score(yh, ph), "holdout_f1@dev_thr": f1_score(yh, ph >= thr)}
+
+
+# ---------------------------------------------------------------- feature selection experiments
+
+SELECTION_METHODS = {
+    "none": {"enabled": False},
+    "filter · ANOVA F, k=30": {"enabled": True, "method": "kbest", "k": 30},
+    "filter · ANOVA F, k=60": {"enabled": True, "method": "kbest", "k": 60},
+    "filter · mutual information, k=60": {"enabled": True, "method": "kbest", "score": "mutual_info", "k": 60},
+    "filter · correlation < 0.95 (label-free)": {"enabled": True, "method": "correlation", "threshold": 0.95},
+    "embedded · random-forest importance > mean": {"enabled": True, "method": "from_model"},
+    "embedded · L1 logistic (C=0.01)": {"enabled": True, "method": "from_model", "estimator": "l1"},
+    "wrapper · RFE logistic, k=60": {"enabled": True, "method": "rfe", "k": 60},
+    "combined · vote ≥ 1 of 3": {"enabled": True, "method": "vote", "min_votes": 1},
+    "combined · vote ≥ 2 of 3": {"enabled": True, "method": "vote", "min_votes": 2},
+}
+
+
+def _selection_pipeline(preprocessing_config: dict, fs_config: dict, task: str, seed: int):
+    from sklearn.pipeline import Pipeline
+    from src.preprocessing import build_preprocessor
+    from src.selection import build_selector
+    return Pipeline([("prep", build_preprocessor(preprocessing_config, task=task, seed=seed)),
+                     ("select", build_selector({**fs_config, "enabled": True}, task=task, seed=seed))])
+
+
+def add_noise_columns(df: pd.DataFrame, k: int, seed: int = 0) -> pd.DataFrame:
+    """k extra columns of standard-normal random numbers (no information about any target)."""
+    rng = np.random.default_rng(seed)
+    noise = pd.DataFrame(rng.normal(size=(len(df), k)), index=df.index, columns=[f"noise_{i:02d}" for i in range(k)])
+    return pd.concat([df, noise], axis=1)
+
+
+def noise_test(dev: pd.DataFrame, config: dict, methods: dict, k_noise: int = 20, seed: int = 42) -> pd.DataFrame:
+    """
+    Adds `k_noise` random columns plus the dataset's own `random_noise` column, fits every
+    selector on the training rows of the last chronological fold, and counts how many real,
+    synthetic-noise and `random_noise` inputs each one keeps.
+    """
+    import time
+    noise_cols = [f"noise_{i:02d}" for i in range(k_noise)] + ["random_noise"]
+    noisy = add_noise_columns(dev, k_noise, seed)
+    cfg = copy.deepcopy(config)
+    cfg["preprocessing"]["numeric_features"] = cfg["preprocessing"]["numeric_features"] + noise_cols
+    X, y, e = split_features_target(noisy, cfg["data"], cfg["preprocessing"])
+    train_idx, _ = list(build_cv(cfg["cv"], e["purchase_date"]).split(X))[-1]
+    rows = []
+    for name, fs in methods.items():
+        if not fs.get("enabled", False):
+            continue
+        start = time.time()
+        pipe = _selection_pipeline(cfg["preprocessing"], fs, config["task"], seed).fit(X.iloc[train_idx], y.iloc[train_idx])
+        names = pipe["prep"].get_feature_names_out()
+        kept = pipe["select"].get_support()
+        is_synth = np.array([n.startswith("numeric__noise_") for n in names])
+        is_rn = np.array([n == "numeric__random_noise" for n in names])
+        rows.append({"method": name, "inputs kept": int(kept.sum()), "of": len(kept),
+                     f"synthetic noise kept (of {k_noise})": int((kept & is_synth).sum()),
+                     "random_noise kept": bool((kept & is_rn).any()),
+                     "real inputs kept": int((kept & ~is_synth & ~is_rn).sum()),
+                     "seconds": round(time.time() - start, 1)})
+    return pd.DataFrame(rows).set_index("method")
+
+
+def selection_stability(dev: pd.DataFrame, config: dict, fs_config: dict, seed: int = 42):
+    """
+    Fits the selector on the training rows of every chronological fold. Returns (frequency,
+    jaccard): how many folds kept each input, and the mean pairwise Jaccard similarity of the
+    kept sets (1 = the same inputs in every fold).
+    """
+    X, y, e = split_features_target(dev, config["data"], config["preprocessing"])
+    sets, names = [], None
+    for train_idx, _ in build_cv(config["cv"], e["purchase_date"]).split(X):
+        pipe = _selection_pipeline(config["preprocessing"], fs_config, config["task"], seed)
+        pipe.fit(X.iloc[train_idx], y.iloc[train_idx])
+        fold_names = pipe["prep"].get_feature_names_out()
+        names = fold_names if names is None else names
+        sets.append(set(fold_names[pipe["select"].get_support()]))
+    pairs = [len(a & b) / len(a | b) for i, a in enumerate(sets) for b in sets[i + 1:] if a | b]
+    counts = pd.Series(0, index=pd.Index(sorted(set().union(*sets))), dtype=int)
+    for s in sets:
+        counts[list(s)] += 1
+    counts.index = [n.split("__", 1)[-1] for n in counts.index]
+    return counts.sort_values(ascending=False), float(np.mean(pairs))

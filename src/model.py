@@ -4,7 +4,6 @@ import numpy as np
 from sklearn.tree import DecisionTreeRegressor
 from sklearn.linear_model import Ridge
 from sklearn.dummy import DummyRegressor
-from sklearn.feature_selection import f_regression
 from sklearn.compose import TransformedTargetRegressor
 
 from sklearn.ensemble import (
@@ -24,10 +23,10 @@ from sklearn.pipeline import Pipeline
 from sklearn.random_projection import SparseRandomProjection
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.dummy import DummyClassifier
-from sklearn.feature_selection import SelectKBest, f_classif
 from xgboost import XGBClassifier
 
 from src.preprocessing import AnomalyScore, build_preprocessor
+from src.selection import build_selector
 
 
 def build_model(model_config: dict, task: str = "classification"):
@@ -75,7 +74,7 @@ def build_pipeline(preprocessing_config: dict, model_config: dict,
                    feature_selection_config: dict | None = None,
                    task: str = "classification", seed: int = 42):
     """
-    prep (impute/encode/scale) -> select (SelectKBest, or passthrough) -> model.
+    prep (impute/encode/scale) -> select (src/selection.py, or passthrough) -> model.
 
     `type: soft_voting` (classification) builds one such pipeline per entry of
     `model_config["members"]` (each with its own feature selection) and averages their
@@ -86,19 +85,7 @@ def build_pipeline(preprocessing_config: dict, model_config: dict,
                    for m in model_config["members"]]
         return VotingClassifier(members, voting="soft")
 
-    fs_config = feature_selection_config or {}
-
-    selector = (
-        SelectKBest(
-            score_func=(
-                f_classif if task == "classification"
-                else f_regression
-            ),
-            k=fs_config.get("k", 8)
-        )
-        if fs_config.get("enabled", False)
-        else "passthrough"
-    )
+    selector = build_selector(feature_selection_config, task=task, seed=seed)
 
     steps = [("prep", build_preprocessor(preprocessing_config, task=task, seed=seed))]
     if (preprocessing_config.get("outliers", {}) or {}).get("method") == "isolation_forest":

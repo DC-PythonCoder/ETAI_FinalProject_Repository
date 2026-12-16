@@ -15,10 +15,10 @@
 | Outliers | **Done** | Clipping (1–99%) and Isolation Forest anomaly score implemented and compared; neither improves the final models, so not used (`preprocessing.outliers.method: none`). |
 | Classification | **Done** | Chronological CV with 90-day gap; 9 algorithms + ensembles compared (notebook 02); final model: soft-voting ensemble RF + LogReg + XGB, CV ROC-AUC 0.790. |
 | Regression | **Done** | 7 algorithms compared (notebook 03); random forest, raw target; holdout RMSE 2,515 EUR, R² 0.41. |
-| Feature selection | **Implemented; improve** | `SelectKBest` for both tasks; compare with no selection and assess if needs improvement for other better feature selection methods. |
+| Feature selection | **Done** | 9 selectors (filter / embedded / wrapper / voting) compared: noise test, per-member CV, stability (notebook 02, section 6; notebook 03, section 5). Ensemble: RF ANOVA, LogReg RFE, XGB none. |
 | Feature engineering | **Done** | `src/features.py`, ablation in notebooks 02 and 03. |
 | Hyperparameter tuning | **Done and working** | Optuna nested CV, chronological inner folds (3 for classification, 2 for regression). Consolidate and interpret tuned vs. default results. |
-| Kaggle | **In progress** | All files in `kaggle_submissions/`. Baseline (everyone returns) 0.764; new RF 0.780 (thr 0.47); RF without class_weight, thr 0.43: **0.79807** (best of the group). Honest competitors are at ~0.82; 0.95+ teams use other test rows (forbidden). |
+| Kaggle | **In progress** | All files in `kaggle_submissions/`. Baseline (everyone returns) 0.764; new RF 0.780 (thr 0.47); RF without class_weight, thr 0.43: 0.79807; ensemble with per-member feature selection: **0.80303** (best, = pipeline output). Honest competitors are at ~0.82; 0.95+ teams use other test rows (forbidden). |
 | Deployment and Customer Interface | **Done** | One `config.yaml`; `main_classification.py`, `main_regression.py`, `predict_client.py`. Tested for a known and for a brand-new customer. |
 | Explainability | **Done** | Notebook 04: SHAP global + individual, LIME cross-check, both models. |
 | Open-ended extension | **Done** | Notebook 05: calibration, stability over time, spend uncertainty, customer segments. |
@@ -99,3 +99,14 @@ Note: Several of these features are already provided in the dataset. The main ne
   - Classifier and Kaggle file unchanged (no new submission needed).
 - Notebooks 02–05 rerun and conclusions updated; README updated; terminal pipeline and client interface checked end to end.
 - **Next:** reproducibility check on a clean clone, merge `vika` into `main` with Diogo, split notebooks between members for the defence, zip.
+
+### 16 Dec progress (branch `vika`)
+- **Feature selection** (task from the group chat):
+  - New `src/selection.py`: ANOVA / mutual-information filter (`kbest`), label-free correlation filter, model-based selection (random-forest importance or L1), RFE wrapper and the voting selector from week 8. Chosen in `config.yaml` (`feature_selection.method`), one selector per ensemble member.
+  - Noise test (20 random columns + the dataset's `random_noise`): filters, L1 and RFE reject all noise; random-forest importance and the vote keep it, because impurity importance favours continuous columns over sparse one-hot ones.
+  - Per-member comparison: random forest and XGBoost are best with all inputs (no selector significantly better); logistic regression is best with RFE.
+  - Stability: random-forest importance is the most stable but keeps noise; ANOVA and the vote are fairly stable; mutual information and L1 are not.
+  - Ensemble: RF ANOVA + LogReg RFE + XGB none is the only combination better than before on both CV (ROC-AUC 0.7894 → 0.7902) and holdout (ROC-AUC 0.811 → 0.814, F1 0.784 → 0.788). Retrained with nested CV: ROC-AUC 0.792, average precision 0.843, F1 0.743.
+  - Regression: RFE had a lower CV RMSE but not on the holdout → F-test filter kept.
+- Kaggle: **0.80303**, our best so far (`kaggle_submissions/2026-12-16_ensemble_rfe_lr_thr0.46_0.80303.csv`, = current pipeline output). Select it as a final submission.
+

@@ -127,8 +127,12 @@ classification:
     selection_metric: f1          # the Kaggle metric
     n_jobs: 1
 
+  # Used by single models; the ensemble below sets one selector per member.
+  # Methods (src/selection.py): kbest (score: anova | mutual_info) | correlation | from_model
+  # (estimator: random_forest | l1) | rfe | vote (min_votes). Compared in notebook 02, section 6.
   feature_selection:
     enabled: true
+    method: kbest
     k: 30
 
   model:
@@ -140,11 +144,15 @@ classification:
       - name: rf
         type: random_forest
         params: {n_estimators: 300, max_depth: 25, min_samples_leaf: 57, max_features: sqrt, random_state: 42, n_jobs: -1}
-        feature_selection: {enabled: true, k: 71}
+        # filter: ANOVA F-test, k tuned by Optuna. Rejects pure-noise inputs (notebook 02, section 6)
+        feature_selection: {enabled: true, method: kbest, k: 71}
       - name: lr
         type: logistic_regression
         params: {C: 0.1, max_iter: 3000}
-      - name: xgb
+        # wrapper: recursive feature elimination with the logistic regression itself, k tuned by Optuna.
+        # Best selector for this member and the only one that improves the ensemble on CV and holdout.
+        feature_selection: {enabled: true, method: rfe, k: 60, step: 0.1}
+      - name: xgb                 # no selection: every selector lowered its CV ROC-AUC
         type: xgboost
         params: {n_estimators: 300, learning_rate: 0.03, max_depth: 3, subsample: 0.8, colsample_bytree: 0.8,
                  min_child_weight: 10, random_state: 42, n_jobs: -1}
@@ -175,6 +183,7 @@ classification:
     search_spaces:
       soft_voting:
         rf__select__k: {type: int, low: 30, high: 120}
+        lr__select__n_features_to_select: {type: int, low: 20, high: 120}
         rf__model__max_depth: {type: int, low: 5, high: 30}
         rf__model__min_samples_leaf: {type: int, low: 5, high: 100, log: true}
         lr__model__C: {type: float, low: 0.01, high: 10.0, log: true}
@@ -265,8 +274,11 @@ regression:
     selection_metric: neg_root_mean_squared_error
     n_jobs: 1
 
+  # Filter: F-test, k tuned by Optuna. The other selectors (notebook 03, section 5) were not better:
+  # RFE had a lower CV RMSE (1,909 vs 1,938 EUR) but only in 3/5 folds (p = 0.61) and not on the holdout.
   feature_selection:
     enabled: true
+    method: kbest
     k: 30
 
   model:
