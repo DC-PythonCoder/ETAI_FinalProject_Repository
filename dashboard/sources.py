@@ -24,6 +24,8 @@ class ClassificationResult:
     deploy_threshold: float
     holdout_f1_returns: float
     holdout_confusion: tuple[int, int, int, int]  # tn, fp, fn, tp
+    holdout_threshold: float = 0.5  # threshold the holdout matrix was computed at
+    model: str = ""
 
 
 @dataclass
@@ -34,6 +36,7 @@ class RegressionResult:
     holdout_rmse: float
     holdout_mae: float
     holdout_r2: float
+    model: str = ""
 
 
 def latest_report(folder: Path) -> Path:
@@ -69,6 +72,23 @@ def _run_id(text: str, path: Path) -> str:
     return _find(r"^Run:\s*(\S+)", text, path, "Run").group(1)
 
 
+def _model(text: str, path: Path) -> str:
+    return _find(r"^Model:\s*(\S+)", text, path, "Model").group(1)
+
+
+# The screens describe these final models; a newer report from another model must not be shown under their names.
+FINAL_MODELS = {"classification": "soft_voting", "regression": "random_forest"}
+
+
+def check_final_models(clf: "ClassificationResult", reg: "RegressionResult") -> None:
+    for task, result in (("classification", clf), ("regression", reg)):
+        if result.model != FINAL_MODELS[task]:
+            raise ReportError(
+                f"newest {task} report (run {result.run}) is from model '{result.model}', but the dashboard "
+                f"describes the final '{FINAL_MODELS[task]}' model: re-run the final configuration first"
+            )
+
+
 def parse_classification_report(path: Path) -> ClassificationResult:
     text = _read(path)
     run = _run_id(text, path)
@@ -78,6 +98,7 @@ def parse_classification_report(path: Path) -> ClassificationResult:
     floor = _find(r"^No-model floor.*?f1 = ([\d.]+)", text, path, "no-model floor f1")
     thr = _find(r"^Deployment threshold.*?:\s*([\d.]+)\s*\(F1", text, path, "deployment threshold")
     holdout = _after(text, "Internal chronological holdout", path, "holdout results")
+    hthr = _find(r"^Classification evaluation .*threshold ([\d.]+)\)", holdout, path, "holdout threshold")
     t0 = _find(r"^true 0\s+(\d+)\s+(\d+)", holdout, path, "holdout confusion row 0")
     t1 = _find(r"^true 1\s+(\d+)\s+(\d+)", holdout, path, "holdout confusion row 1")
     ret = _find(r"^\s*1\.0\s+[\d.]+\s+[\d.]+\s+([\d.]+)\s+\d+", holdout, path, "holdout f1 for returns")
@@ -90,6 +111,8 @@ def parse_classification_report(path: Path) -> ClassificationResult:
         deploy_threshold=float(thr.group(1)),
         holdout_f1_returns=float(ret.group(1)),
         holdout_confusion=(int(t0.group(1)), int(t0.group(2)), int(t1.group(1)), int(t1.group(2))),
+        holdout_threshold=float(hthr.group(1)),
+        model=_model(text, path),
     )
 
 
@@ -109,6 +132,7 @@ def parse_regression_report(path: Path) -> RegressionResult:
         holdout_rmse=float(rmse.group(1)),
         holdout_mae=float(mae.group(1)),
         holdout_r2=float(r2.group(1)),
+        model=_model(text, path),
     )
 
 
@@ -180,10 +204,13 @@ def segment_counts(path: Path) -> dict[str, int]:
 def load_all(repo: Path) -> DashboardData:
     repo = Path(repo)
     data_dir = repo / "dashboard" / "data"
+    clf = parse_classification_report(latest_report(repo / "results" / "classification"))
+    reg = parse_regression_report(latest_report(repo / "results" / "regression"))
+    check_final_models(clf, reg)
     return DashboardData(
         facts=dataset_facts(repo / "data" / "train.csv", repo / "data" / "test.csv"),
-        clf=parse_classification_report(latest_report(repo / "results" / "classification")),
-        reg=parse_regression_report(latest_report(repo / "results" / "regression")),
+        clf=clf,
+        reg=reg,
         validation=load_table("validation_schemes", data_dir),
         classifiers=load_table("classifiers", data_dir),
         regressors=load_table("regressors", data_dir),

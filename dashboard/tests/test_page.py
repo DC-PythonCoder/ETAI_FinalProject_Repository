@@ -35,7 +35,7 @@ class PageTest(unittest.TestCase):
 
     def test_numbers_come_from_reports(self):
         self.assertIn("0.745", self.html)
-        self.assertIn("2,489", self.html)
+        self.assertIn("1,992", self.html)  # out-of-fold RMSE from the regression report
         other = dataclasses.replace(self.data, clf=dataclasses.replace(self.data.clf, f1=0.777))
         html = render_page(build_screens(other), generated_from="x")
         self.assertIn("0.777", html)
@@ -44,6 +44,24 @@ class PageTest(unittest.TestCase):
     def test_validation_optimism_matches_notebook(self):
         screen = build_screens(self.data)[2]
         self.assertEqual(screen.numbers[0].value, "+0.024")  # notebook 02 cell 5, not 0.793 - 0.770
+
+    def test_segments_counted_as_purchases(self):
+        beyond = build_screens(self.data)[6]
+        self.assertTrue(all("purchases" in n.label for n in beyond.numbers), [n.label for n in beyond.numbers])
+        self.assertFalse(any("customers" in n.label for n in beyond.numbers))
+
+    def test_regression_rmse_compared_on_same_folds(self):
+        reg = build_screens(self.data)[4]
+        values = [n.value for n in reg.numbers]
+        self.assertIn("1,992 €", values)      # out-of-fold CV RMSE ...
+        self.assertIn("2,473 €", values)      # ... next to the floor on the same folds
+        self.assertNotIn("2,489 €", values)   # holdout RMSE is not set against the CV floor
+
+    def test_confusion_matrix_titled_with_its_threshold(self):
+        self.assertIn("threshold 0.43", build_screens(self.data)[3].visuals[1])
+
+    def test_cleaning_says_only_missing_values_rebuilt(self):
+        self.assertIn("Missing average purchase value rebuilt", build_screens(self.data)[1].visuals[0])
 
     def test_offline(self):
         self.assertIsNone(re.search(r'(src|href)\s*=\s*"https?://', self.html))

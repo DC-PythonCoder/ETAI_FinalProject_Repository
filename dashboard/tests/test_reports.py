@@ -1,9 +1,11 @@
+import dataclasses
 import tempfile
 import unittest
 from pathlib import Path
 
 from dashboard.sources import (
     ReportError,
+    check_final_models,
     latest_report,
     parse_classification_report,
     parse_regression_report,
@@ -26,6 +28,11 @@ class ClassificationReportTest(unittest.TestCase):
         # holdout block, not the 4185-row out-of-fold block
         self.assertEqual(r.holdout_confusion, (294, 221, 130, 653))
 
+    def test_model_and_holdout_threshold(self):
+        r = parse_classification_report(FIX / "classification_run.txt")
+        self.assertEqual(r.model, "soft_voting")
+        self.assertAlmostEqual(r.holdout_threshold, 0.43)
+
     def test_missing_field_names_file(self):
         p = Path(tempfile.mkdtemp()) / "run_x.txt"
         p.write_text("Run: x\nTask: classification\n", encoding="utf-8")
@@ -43,6 +50,7 @@ class RegressionReportTest(unittest.TestCase):
         self.assertAlmostEqual(r.holdout_r2, 0.4187, places=4)
         self.assertAlmostEqual(r.floor_rmse, 2473.052)
         self.assertAlmostEqual(r.cv_rmse, 1992.48)
+        self.assertEqual(r.model, "random_forest")
 
     def test_missing_field_names_file(self):
         p = Path(tempfile.mkdtemp()) / "run_y.txt"
@@ -50,6 +58,18 @@ class RegressionReportTest(unittest.TestCase):
         with self.assertRaises(ReportError) as e:
             parse_regression_report(p)
         self.assertIn("run_y.txt", str(e.exception))
+
+
+class FinalModelCheckTest(unittest.TestCase):
+    def test_other_model_report_is_refused(self):
+        clf = parse_classification_report(FIX / "classification_run.txt")
+        reg = parse_regression_report(FIX / "regression_run.txt")
+        check_final_models(clf, reg)  # the fixture runs are the final models
+        with self.assertRaises(ReportError) as e:
+            check_final_models(dataclasses.replace(clf, model="random_forest"), reg)
+        self.assertIn("random_forest", str(e.exception))
+        with self.assertRaises(ReportError):
+            check_final_models(clf, dataclasses.replace(reg, model="xgboost"))
 
 
 class LatestReportTest(unittest.TestCase):

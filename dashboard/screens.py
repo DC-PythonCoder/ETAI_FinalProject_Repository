@@ -72,7 +72,7 @@ def _cleaning_list() -> str:
     items = [
         "Placeholder text such as “?”, “-”, “n/a” → missing",
         "Negative elapsed times and amounts → missing",
-        "Average purchase value rebuilt as total spend ÷ number of purchases (holds for 98.9% of rows)",
+        "Missing average purchase value rebuilt as total spend ÷ number of purchases (the identity holds for 98.9% of rows)",
         "Imputation, encoding and scaling fitted inside each training fold only",
         "Test rows are never dropped: every test purchase gets a prediction",
     ]
@@ -126,14 +126,14 @@ def build_screens(d: DashboardData) -> list[Screen]:
                        [clf.roc_auc] + list(d.classifiers.roc_auc),
                        title="ROC-AUC, time-ordered CV", highlight="Final ensemble (tuned)"),
              confusion_matrix(*clf.holdout_confusion,
-                              title=f"Holdout (latest 20%) · F1 for returners {clf.holdout_f1_returns:.2f}")],
+                              title=f"Holdout (latest 20%), threshold {clf.holdout_threshold:.2f} · F1 for returners {clf.holdout_f1_returns:.2f}")],
             note="Single algorithms with default settings; the final model is a soft-voting ensemble of random forest, logistic regression and XGBoost.",
         ),
         Screen(
             "regression", "How much will they spend?", "Spend is skewed; a raw-target random forest wins",
-            [BigNumber(f"{reg.holdout_rmse:,.0f} €", "RMSE on the holdout"),
-             BigNumber(f"{reg.holdout_r2:.2f}", "R² on the holdout"),
-             BigNumber(f"{reg.floor_rmse:,.0f} €", "RMSE of predicting the mean (CV)")],
+            [BigNumber(f"{reg.cv_rmse:,.0f} €", "RMSE, out-of-fold (time-ordered CV)"),
+             BigNumber(f"{reg.floor_rmse:,.0f} €", "RMSE of predicting the mean, same folds"),
+             BigNumber(f"{reg.holdout_r2:.2f}", "R² on the holdout (latest 20%)")],
             [paired_bar_chart(_names(regs.model), list(regs.rmse_raw), list(regs.rmse_log),
                               a_name="raw target", b_name="log1p target",
                               title="RMSE (EUR), time-ordered CV", fmt=",.0f")],
@@ -148,8 +148,8 @@ def build_screens(d: DashboardData) -> list[Screen]:
         ),
         Screen(
             "beyond", "Beyond the brief", "Probabilities are usable for ranking customers",
-            [BigNumber(f"{d.segments.get('retain', 0)}", "test customers to retain"),
-             BigNumber(f"{d.segments.get('win back', 0)}", "to win back")],
+            [BigNumber(f"{d.segments.get('retain', 0)}", "test purchases to retain"),
+             BigNumber(f"{d.segments.get('win back', 0)}", "test purchases to win back")],
             [img_tag(d.images["calibration"], "Calibration of the predicted probabilities"),
              bar_chart([s for s, _ in segs], [n for _, n in segs], title="Test purchases by segment",
                        fmt="d")],
