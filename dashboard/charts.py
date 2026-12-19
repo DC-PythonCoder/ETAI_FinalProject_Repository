@@ -29,6 +29,10 @@ def _text(x, y, s, size=18, anchor="start", fill=INK, weight="400") -> str:
     )
 
 
+def _tip(text: str) -> str:
+    return f' data-tip="{escape(text)}"'
+
+
 def _nice_floor(x: float) -> float:
     if x <= 0:
         return 0.0
@@ -64,7 +68,7 @@ def bar_chart(labels: list[str], values: list[float], *, title: str, fmt: str = 
         weight = "700" if lab == highlight else "400"
         body.append(_text(label_w - 12, y + 26, lab, anchor="end", weight=weight))
         body.append(f'<rect class="bar" x="{label_w}" y="{y + 6}" width="{x(v):.1f}" '
-                    f'height="{row_h - 14}" rx="3" fill="{colour}"/>')
+                    f'height="{row_h - 14}" rx="3" fill="{colour}"{_tip(f"{lab}: {format(v, fmt)}")}/>')
         body.append(_text(label_w + x(v) + 8, y + 26, format(v, fmt), weight=weight))
     height = top + len(labels) * row_h + 10
     if reference:
@@ -91,20 +95,21 @@ def paired_bar_chart(labels: list[str], a: list[float], b: list[float], *, a_nam
     lo = _axis_low(list(a) + list(b))
     x = _scale(lo, max(list(a) + list(b)), plot_w)
     body = [
-        f'<rect x="{label_w}" y="40" width="16" height="16" fill="{ACCENT}"/>',
-        _text(label_w + 22, 54, a_name, size=16),
-        f'<rect x="{label_w + 200}" y="40" width="16" height="16" fill="{GREY}"/>',
-        _text(label_w + 222, 54, b_name, size=16),
+        f'<g class="legend" data-series="a"><rect x="{label_w}" y="40" width="16" height="16" '
+        f'fill="{ACCENT}"/>{_text(label_w + 22, 54, a_name, size=16)}</g>',
+        f'<g class="legend" data-series="b"><rect x="{label_w + 200}" y="40" width="16" height="16" '
+        f'fill="{GREY}"/>{_text(label_w + 222, 54, b_name, size=16)}</g>',
     ]
     group_h = 2 * bar_h + 4 + gap
     for i, (lab, va, vb) in enumerate(zip(labels, a, b)):
         y = top + i * group_h
         body.append(_text(label_w - 12, y + bar_h + 8, lab, anchor="end"))
-        for j, (v, colour) in enumerate(((va, ACCENT), (vb, GREY))):
+        for j, (v, colour, series, name) in enumerate(((va, ACCENT, "a", a_name), (vb, GREY, "b", b_name))):
             yy = y + j * (bar_h + 4)
-            body.append(f'<rect class="bar" x="{label_w}" y="{yy}" width="{x(v):.1f}" '
-                        f'height="{bar_h}" rx="3" fill="{colour}"/>')
-            body.append(_text(label_w + x(v) + 8, yy + bar_h - 3, format(v, fmt), size=16))
+            tip = _tip(f"{lab}, {name}: {format(v, fmt)}")
+            body.append(f'<g class="s-{series}"><rect class="bar s-{series}" x="{label_w}" y="{yy}" '
+                        f'width="{x(v):.1f}" height="{bar_h}" rx="3" fill="{colour}"{tip}/>'
+                        f'{_text(label_w + x(v) + 8, yy + bar_h - 3, format(v, fmt), size=16)}</g>')
     height = top + len(labels) * group_h + 4
     if lo > 0:
         body.append(_text(label_w, height + 10, f"axis starts at {format(lo, fmt)}",
@@ -115,7 +120,7 @@ def paired_bar_chart(labels: list[str], a: list[float], b: list[float], *, a_nam
 
 def score_line_chart(xs: list[int], ys: list[float], *, title: str, highlight_x: int, band: float,
                      divider_after: int | None = None, divider_label: str = "",
-                     fmt: str = ".3f") -> str:
+                     fmt: str = ".3f", details: list[str] | None = None) -> str:
     left, right, top, bottom, height = 70, 30, 60, 60, 420
     plot_w, plot_h = W - left - right, height - top - bottom
     hv = ys[xs.index(highlight_x)]
@@ -141,8 +146,9 @@ def score_line_chart(xs: list[int], ys: list[float], *, title: str, highlight_x:
     body.append(f'<polyline points="{points}" fill="none" stroke="{ACCENT}" stroke-width="3"/>')
     for i, (xv, v) in enumerate(zip(xs, ys)):
         big = xv == highlight_x
-        body.append(f'<circle cx="{px(i):.1f}" cy="{py(v):.1f}" r="{9 if big else 5}" '
-                    f'fill="{ACCENT}"/>')
+        detail = f' data-detail="{escape(details[i])}"' if details else ""
+        body.append(f'<circle class="pt" cx="{px(i):.1f}" cy="{py(v):.1f}" r="{9 if big else 5}" '
+                    f'fill="{ACCENT}"{_tip(f"#{xv}: {format(v, fmt)}")}{detail}/>')
         body.append(_text(px(i), top + plot_h + 26, f"#{xv}", size=14, anchor="middle", fill=GREY))
         if big:
             body.append(_text(px(i) - 14, py(v) - 16, format(v, fmt), size=22, anchor="end",
@@ -160,11 +166,13 @@ def confusion_matrix(tn: int, fp: int, fn: int, tp: int, *, title: str) -> str:
         _text(left - 14, top + ch / 2 + 6, "actual: no return", size=16, anchor="end", fill=GREY),
         _text(left - 14, top + 1.5 * ch + 6, "actual: returns", size=16, anchor="end", fill=GREY),
     ]
+    names = ("no return", "returns")
     for r, row in enumerate(((tn, fp), (fn, tp))):
         for c, v in enumerate(row):
             correct = r == c
+            tip = _tip(f"actual {names[r]}, predicted {names[c]}: {v}")
             body.append(f'<rect x="{left + c * cw + 3}" y="{top + r * ch + 3}" width="{cw - 6}" '
-                        f'height="{ch - 6}" rx="6" fill="{TINT if correct else "#eef0f3"}"/>')
+                        f'height="{ch - 6}" rx="6" fill="{TINT if correct else "#eef0f3"}"{tip}/>')
             body.append(_text(left + c * cw + cw / 2, top + r * ch + ch / 2 + 13, v, size=38,
                               anchor="middle", weight="700" if correct else "400"))
     return _svg(top + 2 * ch + 12, title, body)

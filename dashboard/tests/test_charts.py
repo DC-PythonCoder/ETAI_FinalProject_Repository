@@ -22,13 +22,36 @@ class BarChartTest(unittest.TestCase):
         self.assertIn(">23<", s)
 
 
+class TooltipTest(unittest.TestCase):
+    def test_bar_tips(self):
+        s = bar_chart(["Random forest", "b<c"], [0.788, 0.5], title="T")
+        self.assertIn('data-tip="Random forest: 0.788"', s)
+        self.assertIn('data-tip="b&lt;c: 0.500"', s)
+
+    def test_matrix_tips(self):
+        s = confusion_matrix(294, 221, 130, 653, title="Holdout")
+        self.assertIn('data-tip="actual returns, predicted returns: 653"', s)
+        self.assertIn('data-tip="actual no return, predicted returns: 221"', s)
+
+    def test_line_points_carry_details(self):
+        s = score_line_chart([1, 2], [0.7, 0.8], title="t", highlight_x=2, band=0.02,
+                             details=["#1 · XGBoost", "#2 · RF & co"])
+        self.assertEqual(s.count('class="pt"'), 2)
+        self.assertIn('data-detail="#2 · RF &amp; co"', s)
+        self.assertIn('data-tip="#1: 0.700"', s)
+
+
 class PairedBarChartTest(unittest.TestCase):
     def test_paired_bar_chart_has_both_series_and_legend(self):
         s = paired_bar_chart(["rf", "xgb", "dt"], [0.788, 0.770, 0.657], [0.786, 0.793, 0.739],
                              a_name="time-ordered", b_name="shuffled", title="AUC")
         self.assertIn("time-ordered", s)
         self.assertIn("shuffled", s)
-        self.assertEqual(s.count('class="bar"'), 6)
+        self.assertEqual(s.count('class="bar s-a"'), 3)
+        self.assertEqual(s.count('class="bar s-b"'), 3)
+        self.assertIn('class="legend" data-series="a"', s)
+        self.assertIn('class="legend" data-series="b"', s)
+        self.assertIn('data-tip="xgb, shuffled: 0.793"', s)
 
 
 class ScoreLineChartTest(unittest.TestCase):
@@ -69,6 +92,7 @@ class WellFormedTest(unittest.TestCase):
             score_line_chart([1, 2, 3], [0.7, 0.8, 0.75], title="t", highlight_x=2, band=0.02,
                              divider_after=1, divider_label="d"),
             confusion_matrix(1, 2, 3, 4, title="t"),
+            score_line_chart([1, 2], [0.7, 0.8], title="t", highlight_x=2, band=0.02, details=["a<b", "c&d"]),
         ):
             ET.fromstring(s)
 
