@@ -1,0 +1,7 @@
+# notebook 02 cell 5, ROC-AUC, default hyperparameters
+model,chronological,stratified
+random_forest,0.788,0.786
+logistic_regression,0.774,0.780
+xgboost,0.770,0.793
+gradient_boosting,0.749,0.790
+decision_tree,0.657,0.739

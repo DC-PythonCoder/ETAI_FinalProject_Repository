@@ -1,9 +1,13 @@
 """Read everything the defence dashboard shows: run reports, curated tables, notebook images."""
 from __future__ import annotations
 
+import base64
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+import pandas as pd
 
 
 class ReportError(ValueError):
@@ -105,4 +109,85 @@ def parse_regression_report(path: Path) -> RegressionResult:
         holdout_rmse=float(rmse.group(1)),
         holdout_mae=float(mae.group(1)),
         holdout_r2=float(r2.group(1)),
+    )
+
+
+# --- curated tables, notebook images, dataset facts --------------------------------------
+
+@dataclass
+class DatasetFacts:
+    train_rows: int
+    test_rows: int
+    returner_share: float
+
+
+@dataclass
+class DashboardData:
+    facts: DatasetFacts
+    clf: ClassificationResult
+    reg: RegressionResult
+    validation: pd.DataFrame
+    classifiers: pd.DataFrame
+    regressors: pd.DataFrame
+    kaggle: pd.DataFrame
+    segments: dict[str, int]
+    images: dict[str, bytes]
+
+
+# (notebook, cell, png index) of each image shown on the dashboard
+IMAGES = {
+    "shap_classifier": ("notebooks/04_explainability.ipynb", 4, 0),
+    "shap_customer": ("notebooks/04_explainability.ipynb", 10, 0),
+    "calibration": ("notebooks/05_open_ended.ipynb", 3, 0),
+}
+
+
+def notebook_png(notebook: Path, cell: int, index: int = 0) -> bytes:
+    notebook = Path(notebook)
+    try:
+        cells = json.loads(notebook.read_text(encoding="utf-8"))["cells"]
+        outputs = cells[cell].get("outputs", [])
+    except (OSError, ValueError, KeyError, IndexError) as e:
+        raise ReportError(f"{notebook.name}: cannot read cell {cell} ({e})") from e
+    pngs = [o["data"]["image/png"] for o in outputs if "image/png" in o.get("data", {})]
+    if index >= len(pngs):
+        raise ReportError(
+            f"{notebook.name}: cell {cell} has no saved image #{index} "
+            "(re-run the notebook and save it with outputs)"
+        )
+    data = pngs[index]
+    return base64.b64decode("".join(data) if isinstance(data, list) else data)
+
+
+def load_table(name: str, data_dir: Path) -> pd.DataFrame:
+    return pd.read_csv(Path(data_dir) / f"{name}.csv", comment="#")
+
+
+def dataset_facts(train_csv: Path, test_csv: Path) -> DatasetFacts:
+    train = pd.read_csv(train_csv, low_memory=False)
+    test = pd.read_csv(test_csv, low_memory=False)
+    return DatasetFacts(
+        train_rows=len(train),
+        test_rows=len(test),
+        returner_share=float(train["repeat_purchase_90d"].dropna().mean()),
+    )
+
+
+def segment_counts(path: Path) -> dict[str, int]:
+    return {str(k): int(v) for k, v in pd.read_csv(path)["segment"].value_counts().items()}
+
+
+def load_all(repo: Path) -> DashboardData:
+    repo = Path(repo)
+    data_dir = repo / "dashboard" / "data"
+    return DashboardData(
+        facts=dataset_facts(repo / "data" / "train.csv", repo / "data" / "test.csv"),
+        clf=parse_classification_report(latest_report(repo / "results" / "classification")),
+        reg=parse_regression_report(latest_report(repo / "results" / "regression")),
+        validation=load_table("validation_schemes", data_dir),
+        classifiers=load_table("classifiers", data_dir),
+        regressors=load_table("regressors", data_dir),
+        kaggle=load_table("kaggle_history", data_dir),
+        segments=segment_counts(repo / "results" / "open_ended" / "customer_segments.csv"),
+        images={k: notebook_png(repo / nb, c, i) for k, (nb, c, i) in IMAGES.items()},
     )

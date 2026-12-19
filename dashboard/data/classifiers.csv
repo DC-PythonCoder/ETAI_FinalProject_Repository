@@ -1,0 +1,11 @@
+# notebook 02 cell 8, chronological CV, default hyperparameters
+model,roc_auc,f1_best_thr
+random_forest,0.788,0.749
+oblique_random_forest,0.785,0.749
+adaboost,0.776,0.745
+logistic_regression,0.774,0.744
+xgboost,0.770,0.744
+hist_gradient_boosting,0.767,0.739
+gradient_boosting,0.749,0.727
+naive_bayes,0.684,0.715
+decision_tree,0.657,0.690

@@ -1,0 +1,7 @@
+# notebook 03 cell 6, chronological CV, RMSE in EUR
+model,rmse_raw,rmse_log
+random_forest,1938.8,2289.4
+extra_trees,1950.6,2231.2
+hist_gradient_boosting,2010.0,2253.7
+xgboost,2015.7,2297.8
+ridge,2164.2,10100.1
