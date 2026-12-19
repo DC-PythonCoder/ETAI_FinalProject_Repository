@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+import json
+import math
 from dataclasses import dataclass, field
 from html import escape
 
@@ -77,6 +79,42 @@ def _cleaning_list() -> str:
         "Test rows are never dropped: every test purchase gets a prediction",
     ]
     return '<ul class="facts">' + "".join(f"<li>{escape(i)}</li>" for i in items) + "</ul>"
+
+
+EXPLORER_COLUMNS = [("ID", "Purchase"), ("customer_id", "Customer"), ("p_return", "P(return)"),
+                    ("spend_if_returns", "Spend if returns (€)"), ("expected_spend", "Expected spend (€)"),
+                    ("segment", "Segment")]
+
+
+def _cell(v, digits=None):
+    if isinstance(v, float) and math.isnan(v):
+        return None
+    if digits is None:
+        return v if isinstance(v, str) else int(v)
+    return round(float(v), digits)
+
+
+def explorer_html(purchases) -> str:
+    """Table skeleton + embedded rows; page.py's script fills, filters, sorts and pages it."""
+    rows = [
+        [_cell(r.ID), _cell(r.customer_id), _cell(r.p_return, 3), _cell(r.spend_if_returns, 0),
+         _cell(r.expected_spend, 0), str(r.segment)]
+        for r in purchases.itertuples(index=False)
+    ]
+    data = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
+    head = "".join(f'<th data-col="{i}" tabindex="0">{escape(label)}</th>'
+                   for i, (_, label) in enumerate(EXPLORER_COLUMNS))
+    return (
+        '<div class="explorer">'
+        '<div class="ex-controls"><div class="chips" role="group" aria-label="Segment"></div>'
+        '<input class="ex-search" type="search" placeholder="Search purchase or customer ID" '
+        'aria-label="Search purchase or customer ID"></div>'
+        f'<table class="ex-table"><thead><tr>{head}</tr></thead><tbody></tbody></table>'
+        '<div class="ex-pager"><button type="button" class="ex-prev">← Previous</button>'
+        '<span class="ex-info"></span><button type="button" class="ex-next">Next →</button></div>'
+        f'<script type="application/json" id="purchases-data">{data}</script>'
+        "</div>"
+    )
 
 
 def build_screens(d: DashboardData) -> list[Screen]:
@@ -156,6 +194,15 @@ def build_screens(d: DashboardData) -> list[Screen]:
             note="Segments combine P(return) with the predicted spend (notebook 05).",
         ),
         Screen(
+            "explore", "Explore the test purchases",
+            "Every test purchase with its probability of returning, expected spend and suggested action",
+            [BigNumber(f"{len(d.purchases):,}", "test purchases"),
+             BigNumber(f"{d.purchases.customer_id.nunique():,}", "customers")],
+            [explorer_html(d.purchases)],
+            note="Filter by segment, search a purchase or customer ID, click a column to sort. "
+                 "Expected spend = P(return) × spend if returns.",
+        ),
+        Screen(
             "kaggle", "Kaggle journey",
             f"From {baseline.score:.3f} (“everyone returns”) to {best.score:.3f}",
             [BigNumber(f"{best.score:.3f}", "best public F1"),
@@ -163,7 +210,10 @@ def build_screens(d: DashboardData) -> list[Screen]:
              BigNumber("±0.02", "leaderboard noise (~296 public rows)")],
             [score_line_chart(list(k.n), list(k.score), title="Public F1 per submission",
                               highlight_x=int(best.n), band=0.02, divider_after=9,
-                              divider_label="time-ordered validation")],
+                              divider_label="time-ordered validation",
+                              details=[f"#{r.n} · {r.date} · {r.label} · {r.score:.5f}"
+                                       for r in k.itertuples(index=False)]),
+             '<p class="kaggle-detail">Click a point to see that submission.</p>'],
             note="Submissions 1–9 were chosen with shuffled CV, 10–14 with time-ordered CV.",
         ),
     ]

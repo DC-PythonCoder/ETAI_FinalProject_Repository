@@ -155,6 +155,7 @@ class DashboardData:
     regressors: pd.DataFrame
     kaggle: pd.DataFrame
     segments: dict[str, int]
+    purchases: pd.DataFrame
     images: dict[str, bytes]
 
 
@@ -216,5 +217,6 @@ def load_all(repo: Path) -> DashboardData:
         regressors=load_table("regressors", data_dir),
         kaggle=load_table("kaggle_history", data_dir),
         segments=segment_counts(repo / "results" / "open_ended" / "customer_segments.csv"),
+        purchases=pd.read_csv(repo / "results" / "open_ended" / "customer_segments.csv"),
         images={k: notebook_png(repo / nb, c, i) for k, (nb, c, i) in IMAGES.items()},
     )

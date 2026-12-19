@@ -1,4 +1,5 @@
 import dataclasses
+import json
 import re
 import tempfile
 import unittest
@@ -6,12 +7,12 @@ from pathlib import Path
 
 from dashboard.build_dashboard import main
 from dashboard.page import render_page
-from dashboard.screens import build_screens
+from dashboard.screens import build_screens, explorer_html
 from dashboard.sources import load_all, parse_classification_report, parse_regression_report
 
 FIX = Path(__file__).parent / "fixtures"
 REPO = Path(__file__).resolve().parents[2]
-KEYS = ["problem", "cleaning", "validation", "classifier", "regression", "explain", "beyond", "kaggle"]
+KEYS = ["problem", "cleaning", "validation", "classifier", "regression", "explain", "beyond", "explore", "kaggle"]
 
 
 def fixture_data():
@@ -29,9 +30,9 @@ class PageTest(unittest.TestCase):
         cls.data = fixture_data()
         cls.html = render_page(build_screens(cls.data), generated_from="fixture runs")
 
-    def test_eight_screens_in_order(self):
+    def test_nine_sections_in_order(self):
         self.assertEqual([s.key for s in build_screens(self.data)], KEYS)
-        self.assertEqual(self.html.count('<section class="screen"'), 8)
+        self.assertEqual(self.html.count('<section class="screen"'), 9)
 
     def test_numbers_come_from_reports(self):
         self.assertIn("0.745", self.html)
@@ -72,6 +73,31 @@ class PageTest(unittest.TestCase):
         self.assertIn("ArrowRight", self.html)
         self.assertIn("location.hash", self.html)
         self.assertIn("Math.min(8, Math.max(1, parseInt(n, 10) || 1))", self.html)
+
+
+class ExplorerTest(unittest.TestCase):
+    @staticmethod
+    def rows(html):
+        m = re.search(r'<script type="application/json" id="purchases-data">(.*?)</script>', html, re.S)
+        return json.loads(m.group(1))
+
+    def test_explorer_embeds_all_test_purchases(self):
+        d = load_all(REPO)
+        rows = self.rows(explorer_html(d.purchases))
+        self.assertEqual(len(rows), 986)
+        self.assertEqual(len(rows[0]), 6)  # ID, customer, p_return, spend_if_returns, expected_spend, segment
+
+    def test_explorer_json_cannot_close_script(self):  # Review Focus 1
+        import pandas as pd
+        df = pd.DataFrame([{"ID": 1, "customer_id": 2, "p_return": 0.5, "spend_if_returns": 10.0,
+                            "expected_spend": 5.0, "segment": "</script><b>x"}])
+        html = explorer_html(df)
+        self.assertNotIn("</script><b>", html)
+        self.assertEqual(self.rows(html)[0][5], "</script><b>x")
+
+    def test_kaggle_points_have_details(self):
+        kaggle = build_screens(fixture_data())[8]
+        self.assertIn('data-detail="#14 · 16/12 · Ensemble + per-member selection · 0.80303"', kaggle.visuals[0])
 
 
 class BuildTest(unittest.TestCase):
