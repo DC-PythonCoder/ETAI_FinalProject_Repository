@@ -104,11 +104,21 @@ To use another configuration file: `--config path/to/config.yaml` (all three scr
 
 A one-page, interactive presentation for the defence (problem, cleaning, validation, classifier, regressor, SHAP, open-ended extension, test-purchase explorer, Kaggle) in one offline HTML file.
 
-```bash
-python dashboard/build_dashboard.py      # after steps 1-4 above; rebuild after retraining
-```
+**How to launch**
 
-Open `dashboard/index.html` in any browser (no internet or Python needed). Scroll, or jump with the menu at the top; hover any bar, point or cell for its exact value; click a legend entry to hide/show a series and a Kaggle point to see that submission. The explorer lists all 986 test purchases with segment filters, search and sortable columns. Sections 4, 5, 7 and 8 read the latest run reports and results in `results/`; the experiment comparisons come from `dashboard/data/` (copied from notebooks 02 and 03) and the SHAP and calibration plots from the saved outputs of notebooks 04 and 05. Tests: `python -m unittest discover -s dashboard/tests -t .`
+1. Open `dashboard/index.html` in any browser: double-click it, or from the repository root run
+   ```bash
+   start dashboard\index.html      # Windows
+   open dashboard/index.html       # macOS
+   xdg-open dashboard/index.html   # Linux
+   ```
+   The file is committed and self-contained, so no internet, server or Python is needed to view it.
+2. Only after retraining (steps 1-4 above), rebuild it with the project venv active:
+   ```bash
+   python dashboard/build_dashboard.py   # rewrites dashboard/index.html
+   ```
+
+Scroll, or jump with the menu at the top; hover any bar, point or cell for its exact value; click a legend entry to hide/show a series and a Kaggle point to see that submission. The explorer lists all 986 test purchases with segment filters, search and sortable columns. Sections 4, 5, 7 and 8 read the latest run reports and results in `results/`; the experiment comparisons come from `dashboard/data/` (copied from notebooks 02 and 03) and the SHAP and calibration plots from the saved outputs of notebooks 04 and 05. Tests: `python -m unittest discover -s dashboard/tests -t .`
 
 ## Model assessment
 
