@@ -88,3 +88,12 @@ Plus a short "Defence dashboard" section in the README.
 ## Open (defaults used until told otherwise)
 
 - Defence slot length and presenter split: unknown; 8 screens, no names.
+
+## Revision 2026-12-19 (b): one page, interactive
+
+Approved by the user ("dont change pipeline, do A + C").
+
+- **One scrolling page** instead of one screen at a time: all sections stacked, a sticky top menu with a link per section that highlights the section in view. Previous/Next, the progress bar and `#N` screen hashes are removed; sections are addressed as `#problem`, `#cleaning`, ….
+- **A. Livelier charts:** hovering any bar, point or matrix cell shows a tooltip with its exact value and what it is; clicking a legend item of a two-series chart hides/shows that series; clicking a Kaggle point shows that submission's number, date, model and score under the chart.
+- **C. Test-purchase explorer:** a new section after "Beyond the brief": the 986 test purchases from `results/open_ended/customer_segments.csv` (ID, customer, P(return), spend if returns, expected spend, segment) as a table with segment filter chips (with counts), a customer/ID search, click-to-sort columns and 25 rows per page.
+- Unchanged: content of the 8 sections, data sources, offline single file, no new dependency, no pipeline change.
