@@ -38,7 +38,22 @@ class TooltipTest(unittest.TestCase):
                              details=["#1 · XGBoost", "#2 · RF & co"])
         self.assertEqual(s.count('class="pt"'), 2)
         self.assertIn('data-detail="#2 · RF &amp; co"', s)
-        self.assertIn('data-tip="#1: 0.700"', s)
+        self.assertIn('data-tip="#1 · XGBoost"', s)
+
+
+class NoNativeTooltipTest(unittest.TestCase):
+    def test_charts_use_aria_label_not_svg_title(self):
+        for s in (bar_chart(["a"], [1.0], title="T & U"),
+                  paired_bar_chart(["a"], [1.0], [2.0], a_name="x", b_name="y", title="T"),
+                  score_line_chart([1, 2], [0.7, 0.8], title="T", highlight_x=2, band=0.02),
+                  confusion_matrix(1, 2, 3, 4, title="T")):
+            self.assertNotIn("<title>", s)
+            self.assertIn('aria-label="T', s)
+
+    def test_kaggle_tip_names_the_submission(self):
+        s = score_line_chart([1, 2], [0.7, 0.8], title="t", highlight_x=2, band=0.02,
+                             details=["#1 · XGBoost", "#2 · RF"])
+        self.assertIn('data-tip="#2 · RF"', s)
 
 
 class PairedBarChartTest(unittest.TestCase):

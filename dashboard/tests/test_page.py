@@ -82,6 +82,9 @@ class PageTest(unittest.TestCase):
                      "purchases-data", "No matching purchases"):
             self.assertIn(hook, self.html)
 
+    def test_flow_diagram_has_no_native_tooltip(self):
+        self.assertNotIn("<title>Two-stage prediction</title>", build_screens(self.data)[0].visuals[0])
+
     def test_scroll_hides_tooltip(self):
         self.assertIn('window.addEventListener("scroll", hideTip', self.html)
 

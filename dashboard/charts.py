@@ -14,8 +14,7 @@ W = 800  # internal width; the SVG scales to its container
 def _svg(height: float, title: str, body: list[str]) -> str:
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {height:.0f}" width="100%" '
-        f'role="img" style="font-family: inherit">'
-        f"<title>{escape(title)}</title>"
+        f'role="img" aria-label="{escape(title)}" style="font-family: inherit">'
         f'<text x="0" y="24" font-size="22" font-weight="600" fill="{INK}">{escape(title)}</text>'
         + "".join(body)
         + "</svg>"
@@ -148,7 +147,7 @@ def score_line_chart(xs: list[int], ys: list[float], *, title: str, highlight_x:
         big = xv == highlight_x
         detail = f' data-detail="{escape(details[i])}"' if details else ""
         body.append(f'<circle class="pt" cx="{px(i):.1f}" cy="{py(v):.1f}" r="{9 if big else 5}" '
-                    f'fill="{ACCENT}"{_tip(f"#{xv}: {format(v, fmt)}")}{detail}/>')
+                    f'fill="{ACCENT}"{_tip(details[i] if details else f"#{xv}: {format(v, fmt)}")}{detail}/>')
         body.append(_text(px(i), top + plot_h + 26, f"#{xv}", size=14, anchor="middle", fill=GREY))
         if big:
             body.append(_text(px(i) - 14, py(v) - 16, format(v, fmt), size=22, anchor="end",

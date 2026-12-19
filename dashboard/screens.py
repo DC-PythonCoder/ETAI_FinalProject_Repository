@@ -67,7 +67,7 @@ def _flow() -> str:
             parts.append(f'<path d="M{ax} 95 h22 m-8 -8 l8 8 l-8 8" stroke="{ACCENT}" '
                          f'stroke-width="3" fill="none"/>')
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 180" width="100%" role="img" '
-            'style="font-family: inherit"><title>Two-stage prediction</title>' + "".join(parts) + "</svg>")
+            'aria-label="Two-stage prediction" style="font-family: inherit">' + "".join(parts) + "</svg>")
 
 
 def _cleaning_list() -> str:
