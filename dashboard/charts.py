@@ -126,8 +126,7 @@ def score_line_chart(xs: list[int], ys: list[float], *, title: str, highlight_x:
     body = [
         f'<rect class="band" x="{left}" y="{py(hv + band):.1f}" width="{plot_w}" '
         f'height="{py(hv - band) - py(hv + band):.1f}" fill="{TINT}" opacity="0.45"/>',
-        _text(left + plot_w, py(hv + band) - 6, f"±{band:g} around the best", size=14,
-              anchor="end", fill=GREY),
+        _text(left + 10, py(hv + band) + 20, f"±{band:g} around the best", size=14, fill=GREY),
     ]
     for tick in (lo + 0.01, (lo + hi) / 2, hi - 0.01):
         body.append(_text(left - 10, py(tick) + 5, format(tick, ".2f"), size=14, anchor="end",

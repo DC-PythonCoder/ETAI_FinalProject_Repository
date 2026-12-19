@@ -40,6 +40,20 @@ class ScoreLineChartTest(unittest.TestCase):
         self.assertEqual(s.count('class="band"'), 1)
 
 
+class ScoreLineLabelTest(unittest.TestCase):
+    def test_band_label_top_left_of_band(self):
+        import re
+        s = score_line_chart(list(range(1, 15)), KAGGLE, title="Kaggle", highlight_x=14, band=0.02,
+                             divider_after=9, divider_label="time-ordered validation")
+        band = re.search(r'class="band"[^>]*y="([\d.]+)"[^>]*height="([\d.]+)"', s)
+        top, bottom = float(band.group(1)), float(band.group(1)) + float(band.group(2))
+        m = re.search(r'<text x="([\d.]+)" y="([\d.]+)"[^>]*>±0.02 around the best', s)
+        label_x, label_y = float(m.group(1)), float(m.group(2))
+        divider_x = float(re.search(r'<line x1="([\d.]+)"', s).group(1))
+        self.assertTrue(top < label_y <= top + 30, (top, label_y))  # top edge of the band, away from the line
+        self.assertLess(label_x + 200, divider_x)  # left of the divider and its label
+
+
 class ConfusionMatrixTest(unittest.TestCase):
     def test_confusion_matrix_values(self):
         s = confusion_matrix(294, 221, 130, 653, title="Holdout")
