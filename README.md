@@ -33,7 +33,7 @@ notebooks/
 data/                       train.csv, test.csv, clientes.csv, sample_submission.csv (never modified)
 results/                    saved models, predictions, run reports, scoreboards (runs.csv)
 kaggle_submissions/         kaggle_submission.csv = latest pipeline output (the file to upload); dated copies = every file sent to Kaggle, with its public score
-dashboard/                  defence dashboard: build_dashboard.py writes index.html (8 screens); data/ = numbers copied from the notebooks
+dashboard/                  defence dashboard: build_dashboard.py writes index.html (one interactive page); data/ = numbers copied from the notebooks
 ```
 
 Notebooks only analyse and explain; all reusable logic lives in `src/`, and the final results are produced from the terminal. Run the notebooks after training (notebooks 02–05 read the saved models and scoreboards); start Jupyter from the repository root with `jupyter notebook`.
@@ -102,13 +102,13 @@ To use another configuration file: `--config path/to/config.yaml` (all three scr
 
 ## Defence dashboard
 
-An 8-screen presentation page for the defence (problem, cleaning, validation, classifier, regressor, SHAP, open-ended extension, Kaggle), in one offline HTML file.
+A one-page, interactive presentation for the defence (problem, cleaning, validation, classifier, regressor, SHAP, open-ended extension, test-purchase explorer, Kaggle) in one offline HTML file.
 
 ```bash
 python dashboard/build_dashboard.py      # after steps 1-4 above; rebuild after retraining
 ```
 
-Open `dashboard/index.html` in any browser (no internet or Python needed). Move with the arrow keys or the Previous / Next buttons; `index.html#4` opens screen 4. Screens 4, 5 and 7 read the latest run reports and results in `results/`; the experiment comparisons come from `dashboard/data/` (copied from notebooks 02 and 03) and the SHAP and calibration plots from the saved outputs of notebooks 04 and 05. Tests: `python -m unittest discover -s dashboard/tests -t .`
+Open `dashboard/index.html` in any browser (no internet or Python needed). Scroll, or jump with the menu at the top; hover any bar, point or cell for its exact value; click a legend entry to hide/show a series and a Kaggle point to see that submission. The explorer lists all 986 test purchases with segment filters, search and sortable columns. Sections 4, 5, 7 and 8 read the latest run reports and results in `results/`; the experiment comparisons come from `dashboard/data/` (copied from notebooks 02 and 03) and the SHAP and calibration plots from the saved outputs of notebooks 04 and 05. Tests: `python -m unittest discover -s dashboard/tests -t .`
 
 ## Model assessment
 

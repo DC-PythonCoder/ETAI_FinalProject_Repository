@@ -212,8 +212,8 @@ def build_screens(d: DashboardData) -> list[Screen]:
                               highlight_x=int(best.n), band=0.02, divider_after=9,
                               divider_label="time-ordered validation",
                               details=[f"#{r.n} · {r.date} · {r.label} · {r.score:.5f}"
-                                       for r in k.itertuples(index=False)]),
-             '<p class="kaggle-detail">Click a point to see that submission.</p>'],
+                                       for r in k.itertuples(index=False)])
+             + '<p class="kaggle-detail">Click a point to see that submission.</p>'],
             note="Submissions 1–9 were chosen with shuffled CV, 10–14 with time-ordered CV.",
         ),
     ]

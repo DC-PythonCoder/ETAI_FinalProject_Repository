@@ -69,10 +69,28 @@ class PageTest(unittest.TestCase):
         self.assertNotIn("<script src=", self.html)
         self.assertNotIn("<link", self.html)
 
-    def test_navigation_script_present(self):
-        self.assertIn("ArrowRight", self.html)
-        self.assertIn("location.hash", self.html)
-        self.assertIn("Math.min(8, Math.max(1, parseInt(n, 10) || 1))", self.html)
+    def test_one_page_with_section_menu(self):
+        ids = re.findall(r'<section class="screen" id="([a-z]+)"', self.html)
+        self.assertEqual(ids, KEYS)
+        links = re.findall(r'<a class="menu-link" href="#([a-z]+)"', self.html)
+        self.assertEqual(links, KEYS)
+        for gone in ("ArrowRight", 'id="prev"', 'id="next"', 'class="track"'):
+            self.assertNotIn(gone, self.html)
+
+    def test_interaction_script_present(self):
+        for hook in ("IntersectionObserver", "data-tip", "data-series", "data-detail",
+                     "purchases-data", "No matching purchases"):
+            self.assertIn(hook, self.html)
+
+    def test_scroll_hides_tooltip(self):
+        self.assertIn('window.addEventListener("scroll", hideTip', self.html)
+
+    def test_menu_opaque_and_single_visual_capped(self):
+        self.assertIn("background: var(--bg); border-bottom", self.html)
+        self.assertIn(".visuals > :only-child { max-width: 1000px; }", self.html)
+
+    def test_svg_text_does_not_block_hover(self):
+        self.assertIn("svg text { pointer-events: none; }", self.html)
 
 
 class ExplorerTest(unittest.TestCase):
@@ -98,6 +116,8 @@ class ExplorerTest(unittest.TestCase):
     def test_kaggle_points_have_details(self):
         kaggle = build_screens(fixture_data())[8]
         self.assertIn('data-detail="#14 · 16/12 · Ensemble + per-member selection · 0.80303"', kaggle.visuals[0])
+        self.assertEqual(len(kaggle.visuals), 1)  # detail box sits under the chart, not beside it
+        self.assertIn('class="kaggle-detail"', kaggle.visuals[0])
 
 
 class BuildTest(unittest.TestCase):
