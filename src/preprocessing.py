@@ -1,394 +1,130 @@
 """
-Preprocessing -- deliberately minimal for week 2.
+The fitted part of preprocessing: imputation, outlier treatment, encoding and scaling.
 
-This is intentionally the weakest part of the pipeline:
-    - missing values are simply dropped (no imputation strategy)
-    - categorical columns are one-hot encoded with no thought given to unseen categories or cardinality
-    - a single train/test split is used (no cross-validation)
-
-You will replace this with something better in the coming weeks.
-
-One thing that is NOT naive, on purpose: `sensitive_attr` (race) is kept out of the model's input features entirely. It's split alongside the data so it's still available afterwards -- not to train on, but to check whether the model treats different groups differently. See src/evaluate.py:fairness_report.
+Everything here is placed inside the model's sklearn Pipeline, so it is fitted on the
+training part of each fold only (no leakage). Options are chosen in config.yaml
+(`preprocessing`) and compared in notebooks/02 (section 5).
 """
-import pandas as pd
 import numpy as np
-from sklearn.compose import ColumnTransformer
-from sklearn.model_selection import train_test_split
-
-def flag_invalid_values(df: pd.DataFrame, rules: dict) -> pd.DataFrame:
-    """
-    Applies a dict of {column: {"min": ..., "max": ...}} domain rules (either bound is
-    optional) and converts violations to NaN **in place** on `df`. An "impossible but
-    not missing" value (an age of -3, a COMPAS decile score of 15) counts as missing
-    once this runs -- `.isna()` alone would never have caught it.
-
-    Returns a small report: how many violations were found per column.
-    """
-    report_rows = []
-    for column, bounds in rules.items():
-        if column not in df.columns:
-            continue
-        numeric = pd.to_numeric(df[column], errors="coerce")
-        lower_ok = numeric >= bounds["min"] if "min" in bounds else pd.Series(True, index=numeric.index)
-        upper_ok = numeric <= bounds["max"] if "max" in bounds else pd.Series(True, index=numeric.index)
-        violations = numeric.notna() & ~(lower_ok & upper_ok)
-        report_rows.append({"column": column, "rule": bounds, "violations": int(violations.sum())})
-        df.loc[violations, column] = np.nan
-    return pd.DataFrame(report_rows)
-
-
-def preprocess(
-    df: pd.DataFrame,
-    target: str,
-    sensitive_attr: str,
-    drop_columns: list,
-    test_size: float,
-    random_state: int,
-):
-    # naive: just drop rows with any missing values
-    df = df.dropna()
-
-    y = df[target]
-
-    # kept aside for fairness auditing after training -- never used as a model input
-    extras = df[[sensitive_attr, "score_text"]].copy()
-
-    columns_to_exclude = [target, sensitive_attr] + [
-        c for c in drop_columns if c in df.columns
-    ]
-    X = df.drop(columns=columns_to_exclude)
-
-    # naive: one-hot encode all non-numeric columns, no further thought
-    X = pd.get_dummies(X, drop_first=True)
-
-    X_train, X_test, y_train, y_test, extras_train, extras_test = train_test_split(
-        X, y, extras, test_size=test_size, random_state=random_state, stratify=y
-    )
-
-    return X_train, X_test, y_train, y_test, extras_test
-
-
-def _canonicalize_categories(df: pd.DataFrame, columns_and_maps: dict, placeholder_tokens: set) -> pd.DataFrame:
-    out = df.copy()
-    for col, mapping in columns_and_maps.items():
-        if col not in out.columns:
-            continue
-        cleaned = out[col].astype(str).str.strip()
-        lowered = cleaned.str.lower()
-        out[col] = lowered.map(mapping).fillna(cleaned)
-        out.loc[out[col].astype(str).str.strip().isin(placeholder_tokens), col] = np.nan
-    return out
-
-
-
-def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
-    """
-Apply deterministic cleaning without removing rows. This implements the EDA cleaning decisions:
-1. Convert purchase dates to proper datetimes.
-2. Normalize categorical missing values.
-3. Replace invalid negative historical quantities using the configured validity rules.
-4. Optionally replace confirmed sentinel values.
-5. Reconstruct missing historical mean purchase values where possible.
-"""
-
-    out = df.copy()
-
-    # Purchase dates
-    if "purchase_date" in out.columns:
-        out["purchase_date"] = pd.to_datetime(
-            out["purchase_date"], errors="coerce"
-        )
-
-    # Categorical missing values and whitespace
-    tokens = {
-        str(v).strip().lower()
-        for v in diagnostics_config.get("placeholder_tokens", [])
-    }
-
-    for col in diagnostics_config.get("categorical_features", []):
-        if col not in out.columns:
-            continue
-
-        values = out[col].astype("string").str.strip()
-        values = values.mask(
-            values.str.lower().isin(tokens) | values.eq("")
-        )
-
-        out[col] = values.astype(object).where(
-            values.notna(), np.nan
-        )
-
-    # Invalid numerical values
-    flag_invalid_values(
-        out, diagnostics_config.get("validity_rules", {})
-    )
-
-    # Optional confirmed placeholder replacement
-    for col in diagnostics_config.get("sentinel_columns", []):
-        if col in out.columns:
-            out[col] = out[col].replace(
-                diagnostics_config.get("sentinel_values", []),
-                np.nan,
-            )
-
-    # Reconstruct missing historical means using prior information
-    if (
-        diagnostics_config.get("repair_prior_mean", False)
-        and {
-            "prior_purchase_count",
-            "prior_total_spend",
-            "prior_mean_purchase_value",
-        }.issubset(out.columns)
-    ):
-        count = out["prior_purchase_count"]
-        total = out["prior_total_spend"]
-
-        valid = count.gt(0) & total.ge(0)
-        calculated = (total / count.where(valid)).where(valid)
-
-        out["prior_mean_purchase_value"] = (
-            out["prior_mean_purchase_value"].fillna(calculated)
-        )
-
-    return out
-
-
-def drop_invalid_training_rows(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
-    """Remove purchases missing essential training information.
-    It removes the 65 incomplete training records."""
-
-    required = diagnostics_config["training_required"]
-
-    return df.dropna(subset=required).copy()
-
-
-def drop_duplicate_rows(df: pd.DataFrame, id_column: str = None) -> pd.DataFrame:
-    """
-    TRAINING DATA ONLY (week 4). Drops exact duplicate rows and repeated ids (keeping
-    the first), so the same person can't be counted twice -- or land in both the
-    development and the locked test set. Must run *before* `split_dev_test()`.
-
-    Never call this on data you're predicting for: every row there needs a prediction.
-    """
-    out = df.drop_duplicates()
-    if id_column and id_column in out.columns:
-        out = out.drop_duplicates(subset=id_column, keep="first")
-    return out
-
-
-def add_missingness_indicators(df: pd.DataFrame, mnar_indicator_sources: list) -> pd.DataFrame:
-    """Adds a `<col>_was_missing` flag for each MNAR-diagnosed column, before that
-    column gets imputed -- so a model can still see the pattern even though the fill
-    value itself (median/mode) can't carry it. Target-agnostic."""
-    out = df.copy()
-    for col in mnar_indicator_sources:
-        if col in out.columns:
-            out[f"{col}_was_missing"] = out[col].isna().astype(int)
-    return out
-
-def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
-    # EXAMPLE (Challenge 1). Fixed formulas only -- nothing is learned, so this is safe before the split.
-    out = df.copy()
-
-    # 1. Prior offenses relative to years of adulthood
-    out["priors_per_adult_year"] = (
-        out["priors_count"] / (out["age"] - 17).clip(lower=1)
-    )
-
-    # 2. Total juvenile offenses
-    out["total_juvenile_offenses"] = (
-        out["juv_fel_count"]
-        + out["juv_misd_count"]
-        + out["juv_other_count"]
-    )
-
-    # 3. Total prior offenses (adult + juvenile)
-    out["total_prior_offenses"] = (
-        out["priors_count"] + out["total_juvenile_offenses"]
-    )
-
-    # 4. Young adult indicator
-    out["is_young_adult"] = (out["age"] < 25).astype(int)
-
-    return out
-
-
-
-def split_features_target(
-    df: pd.DataFrame,
-    data_config: dict,
-    preprocessing_config: dict,
-):
-    """Return modelling features, target, and purchase metadata. Now:
-- X contains only the configured numerical, categorical, and missingness-indicator features.
-- y is repeat_purchase_90d during training and None during test prediction.
-- extras contains purchase IDs, customer IDs, and dates, used for holdout management.
-The other target for regression, spend_next_90d, is never included in X."""
-
-    # Create missingness indicators before fitted imputation
-    sources = preprocessing_config.get(
-        "missing_indicator_sources", []
-    )
-
-    out = add_missingness_indicators(df, sources)
-
-    # Use exactly the features defined in config
-    numeric = preprocessing_config["numeric_features"]
-    categorical = preprocessing_config["categorical_features"]
-    indicators = [
-        f"{col}_was_missing" for col in sources
-    ]
-
-    feature_cols = numeric + categorical + indicators
-
-    # Prevent target leakage
-    forbidden = {
-        "ID",
-        "customer_id",
-        "purchase_date",
-        "repeat_purchase_90d",
-        "spend_next_90d",
-    }
-
-    if forbidden.intersection(feature_cols):
-        raise ValueError("Identifiers or targets cannot be model features.")
-
-    if len(feature_cols) != len(set(feature_cols)):
-        raise ValueError("Duplicate feature in preprocessing configuration.")
-
-    missing = [col for col in feature_cols if col not in out.columns]
-    if missing:
-        raise ValueError(f"Missing modelling columns: {missing}")
-
-    X = out[feature_cols].copy()
-
-    target = data_config["target"]
-    y = out[target].copy() if target in out.columns else None
-
-    extras = out[
-        [c for c in ["ID", "customer_id", "purchase_date"]
-         if c in out.columns]
-    ].copy()
-
-    return X, y, extras
-
-
-
-from sklearn.model_selection import StratifiedKFold, train_test_split
-from sklearn.preprocessing import (
-    OneHotEncoder, OrdinalEncoder, TargetEncoder, StandardScaler, MinMaxScaler, RobustScaler,
-)
 from category_encoders import CountEncoder
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import IsolationForest
+from sklearn.experimental import enable_iterative_imputer  # noqa: F401  (makes IterativeImputer importable)
+from sklearn.impute import IterativeImputer, KNNImputer, SimpleImputer
 from sklearn.pipeline import Pipeline
-from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import (
+    MinMaxScaler, OneHotEncoder, OrdinalEncoder, RobustScaler, StandardScaler, TargetEncoder,
+)
 
-# ---- src/preprocessing.py -- identical to the pipeline ----
 _SCALERS = {"none": "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler}
 
 _ENCODERS = {
     "onehot": lambda seed: OneHotEncoder(handle_unknown="ignore", sparse_output=False),
     "ordinal": lambda seed: OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
     "count": lambda seed: CountEncoder(handle_unknown=0, handle_missing=0),
-    "target": lambda seed: TargetEncoder(target_type="binary", cv=StratifiedKFold( n_splits=5, shuffle=True, random_state=seed)),
+    # cross-fitted inside fit_transform (5 folds), so a training row's code never uses its own label
+    "target": lambda seed: TargetEncoder(target_type="binary", cv=5, shuffle=True, random_state=seed),
 }
 
-def build_preprocessor(
-    preprocessing_config: dict,
-    task: str = "classification"
-) -> ColumnTransformer:
+
+class QuantileClipper(BaseEstimator, TransformerMixin):
     """
-    Factory: builds a leak-safe ColumnTransformer for the chosen encoder/scaler pair --
-    read from `config.yaml`'s `preprocessing` section (chosen there, not hardcoded
-    here). Every encoder tolerates unseen
-    categories at transform time. Nothing is fit here: fitting happens later, on the
-    training part of each CV fold only, because this object is placed *inside* the
-    model's sklearn Pipeline (see main.py).
+    Outlier treatment by capping (winsorising): each column is clipped to its `lower` and
+    `upper` quantiles, learned on the training rows. Extreme amounts stay large, but a few
+    very big customers can no longer dominate scale-sensitive models.
     """
-    encoder_name = preprocessing_config["encoder"]
-    scaler_name = preprocessing_config["scaler"]
-    numeric_features = preprocessing_config["numeric_features"]
-    categorical_features = preprocessing_config["categorical_features"]
-    mnar_indicator_sources = preprocessing_config.get("missing_indicator_sources", [])
+
+    def __init__(self, lower: float = 0.01, upper: float = 0.99):
+        self.lower = lower
+        self.upper = upper
+
+    def fit(self, X, y=None):
+        X = np.asarray(X, dtype=float)
+        self.low_ = np.nanquantile(X, self.lower, axis=0)
+        self.high_ = np.nanquantile(X, self.upper, axis=0)
+        self.n_features_in_ = X.shape[1]
+        return self
+
+    def transform(self, X):
+        return np.clip(np.asarray(X, dtype=float), self.low_, self.high_)
+
+    def get_feature_names_out(self, input_features=None):
+        return np.asarray(input_features if input_features is not None
+                          else [f"x{i}" for i in range(self.n_features_in_)], dtype=object)
+
+
+class AnomalyScore(BaseEstimator, TransformerMixin):
+    """
+    Outlier treatment by flagging: an Isolation Forest is fitted on the training rows'
+    preprocessed features, and its anomaly score (higher = more unusual purchase) is added
+    as one extra column. Rows are never removed, because every test purchase needs a prediction.
+    """
+
+    def __init__(self, n_estimators: int = 200, random_state: int = 42):
+        self.n_estimators = n_estimators
+        self.random_state = random_state
+
+    def fit(self, X, y=None):
+        self.forest_ = IsolationForest(n_estimators=self.n_estimators, random_state=self.random_state).fit(X)
+        self.n_features_in_ = np.asarray(X).shape[1]
+        return self
+
+    def transform(self, X):
+        return np.column_stack([X, -self.forest_.score_samples(X)])
+
+    def get_feature_names_out(self, input_features=None):
+        names = list(input_features) if input_features is not None else [f"x{i}" for i in range(self.n_features_in_)]
+        return np.asarray(names + ["anomaly_score"], dtype=object)
+
+
+def _numeric_imputer(strategy: str, seed: int):
+    if strategy == "knn":
+        return KNNImputer(n_neighbors=10, keep_empty_features=True)
+    if strategy == "iterative":   # MICE-style: each column regressed on the others, in rounds
+        return IterativeImputer(max_iter=10, random_state=seed, keep_empty_features=True)
+    return SimpleImputer(strategy=strategy, keep_empty_features=True)
+
+
+def build_preprocessor(preprocessing_config: dict, task: str = "classification",
+                       seed: int = 42) -> ColumnTransformer:
+    """
+    Numeric columns: impute, then scale. Categorical columns: impute, then encode (every
+    encoder tolerates categories unseen during fitting). Missing-value indicators pass through.
+    """
     imputation = preprocessing_config.get("imputation", {})
 
-    scaler_factory = _SCALERS[scaler_name]
+    scaler_factory = _SCALERS[preprocessing_config["scaler"]]
     scaler = scaler_factory() if callable(scaler_factory) else scaler_factory
 
-    #Adapted for regression
-    seed = preprocessing_config.get("random_state", 42)
-
+    encoder_name = preprocessing_config["encoder"]
     if encoder_name == "target" and task == "regression":
-        encoder = TargetEncoder(
-            target_type="continuous",
-            cv=5,
-            random_state=seed,
-        )
+        encoder = TargetEncoder(target_type="continuous", cv=5, random_state=seed)
     else:
         encoder = _ENCODERS[encoder_name](seed)
-    ##
 
-    numeric_pipeline = Pipeline([
-        ("impute", SimpleImputer(strategy=imputation.get("numeric_strategy", "median"), 
-                                 keep_empty_features=True)), #This protects against columns 
-                                 #disappearing when a feature happens to be entirely missing in a training fold.
-        ("scale", scaler),
-    ])
+    # keep_empty_features: a column that is entirely missing in one training fold is kept
+    # (filled), so the number of output columns never changes between folds.
+    # Distance/model-based imputers (knn, iterative) need comparable scales, so for them the
+    # numeric columns are scaled first (scalers ignore missing values when fitting).
+    strategy = imputation.get("numeric_strategy", "median")
+    imputer = _numeric_imputer(strategy, seed)
+    outliers = preprocessing_config.get("outliers", {}) or {}
+    steps = [("impute", imputer), ("scale", scaler)] if strategy not in ("knn", "iterative") \
+        else [("scale", scaler), ("impute", imputer)]
+    if outliers.get("method") == "clip":
+        q = outliers.get("clip_quantiles", [0.01, 0.99])
+        steps.insert(1 if strategy not in ("knn", "iterative") else 2, ("clip", QuantileClipper(q[0], q[1])))
+    numeric_pipeline = Pipeline(steps)
     categorical_pipeline = Pipeline([
-        ("impute", SimpleImputer(strategy=imputation.get("categorical_strategy", "most_frequent"), 
+        ("impute", SimpleImputer(strategy=imputation.get("categorical_strategy", "most_frequent"),
                                  keep_empty_features=True)),
         ("encode", encoder),
     ])
-
-    indicator_cols = [f"{c}_was_missing" for c in mnar_indicator_sources]
+    indicator_cols = [f"{c}_was_missing" for c in preprocessing_config.get("missing_indicator_sources", [])]
 
     return ColumnTransformer([
-        ("numeric", numeric_pipeline, numeric_features),
-        ("categorical", categorical_pipeline, categorical_features),
+        ("numeric", numeric_pipeline, preprocessing_config["numeric_features"]),
+        ("categorical", categorical_pipeline, preprocessing_config["categorical_features"]),
         ("indicators", "passthrough", indicator_cols),
     ])
-
-
-def split_dev_test(X, y, extras, test_size: float, random_state: int):
-    """
-    Sets the final test set aside (week 4 -- replaces week 2/3's `split_train_test`).
-
-    Stratified split of X, y and the extras frame (race/score_text, kept for the fairness
-    report) together, so all three stay row-aligned. Returns a *development* set and a
-    *locked test set*:
-      - development set: everything we're allowed to learn from and compare models on.
-        Cross-validation (src/evaluate.py) splits it again into train/validation folds.
-      - locked test set: never used to fit, tune, compare or choose anything. Its size and seed live in config.yaml's `test_set` section and are never changed after today.
-    """
-    X_dev, X_test, y_dev, y_test, extras_dev, extras_test = train_test_split(
-        X, y, extras, test_size=test_size, random_state=random_state, stratify=y
-    )
-    return X_dev, X_test, y_dev, y_test, extras_dev, extras_test
-
-
-
-def chronological_holdout(df, size, gap_days):
-    """Split dated purchases into earlier development and later holdout.
-    With gap_days: 0, no 90-day gap is introduced. The function only reserves 
-    the most recent purchases for the internal holdout."""
-
-    ordered = df.sort_values(
-        "purchase_date", kind="stable"
-    ).copy()
-
-    split_idx = int(len(ordered) * (1 - size))
-    cutoff = ordered.iloc[split_idx]["purchase_date"]
-
-    dev = ordered.loc[
-        ordered["purchase_date"]
-        < cutoff - pd.Timedelta(days=gap_days)
-    ].copy()
-
-    holdout = ordered.loc[
-        ordered["purchase_date"] >= cutoff
-    ].copy()
-
-    if dev.empty or holdout.empty:
-        raise ValueError("Empty development or holdout set.")
-
-    return dev, holdout, cutoff

@@ -1,11 +1,9 @@
-"""Model construction."""
-"""Model construction: the model alone (`build_model`) and preprocessing + model (`build_pipeline`)."""
+"""Model construction: the estimator alone (`build_model`) and preprocessing + selection + model (`build_pipeline`)."""
 import numpy as np
 
 from sklearn.tree import DecisionTreeRegressor
 from sklearn.linear_model import Ridge
 from sklearn.dummy import DummyRegressor
-from sklearn.feature_selection import f_regression
 from sklearn.compose import TransformedTargetRegressor
 
 from sklearn.ensemble import (
@@ -17,6 +15,7 @@ from sklearn.ensemble import (
 
 from xgboost import XGBRegressor
 
+from sklearn.ensemble import VotingClassifier
 from sklearn.ensemble import AdaBoostClassifier, BaggingClassifier, RandomForestClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier
 from sklearn.naive_bayes import GaussianNB
 from sklearn.linear_model import LogisticRegression
@@ -24,13 +23,13 @@ from sklearn.pipeline import Pipeline
 from sklearn.random_projection import SparseRandomProjection
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.dummy import DummyClassifier
-from sklearn.feature_selection import SelectKBest, f_classif
 from xgboost import XGBClassifier
 
-from src.preprocessing import build_preprocessor
+from src.features import CustomerHistory
+from src.preprocessing import AnomalyScore, build_preprocessor
+from src.selection import build_selector
 
 
-#Adapted for both regression and classification tasks
 def build_model(model_config: dict, task: str = "classification"):
 
     model_type = model_config["type"]
@@ -61,29 +60,47 @@ def build_model(model_config: dict, task: str = "classification"):
 
 
 
+def search_space_for(model_config: dict, search_space: dict) -> dict:
+    """
+    Search-space keys are written as `model__<param>`. With a log target the model is wrapped
+    in a TransformedTargetRegressor, so its parameters become `model__regressor__<param>`.
+    """
+    if not model_config.get("log_target", False):
+        return dict(search_space)
+    return {(k.replace("model__", "model__regressor__", 1) if k.startswith("model__") else k): v
+            for k, v in search_space.items()}
+
+
 def build_pipeline(preprocessing_config: dict, model_config: dict,
                    feature_selection_config: dict | None = None,
-                   task: str = "classification") -> Pipeline:
+                   task: str = "classification", seed: int = 42):
+    """
+    prep (impute/encode/scale) -> select (src/selection.py, or passthrough) -> model.
 
-    fs_config = feature_selection_config or {}
+    `type: soft_voting` (classification) builds one such pipeline per entry of
+    `model_config["members"]` (each with its own feature selection) and averages their
+    predicted probabilities. Member parameters are addressed as `<member name>__<step>__<param>`.
+    """
+    if model_config["type"] == "soft_voting":
+        members = [(m["name"], build_pipeline(preprocessing_config, m, m.get("feature_selection"), task, seed))
+                   for m in model_config["members"]]
+        return VotingClassifier(members, voting="soft")
 
-    selector = (
-        SelectKBest(
-            score_func=(
-                f_classif if task == "classification"
-                else f_regression
-            ),
-            k=fs_config.get("k", 8)
-        )
-        if fs_config.get("enabled", False)
-        else "passthrough"
-    )
+    selector = build_selector(feature_selection_config, task=task, seed=seed)
 
-    return Pipeline([
-        ("prep", build_preprocessor(preprocessing_config, task=task)),
-        ("select", selector),
-        ("model", build_model(model_config, task=task)),
-    ])
+    steps = []
+    if preprocessing_config.get("history_columns"):
+        steps.append(("history", CustomerHistory(task)))
+    steps.append(("prep", build_preprocessor(preprocessing_config, task=task, seed=seed)))
+    if (preprocessing_config.get("outliers", {}) or {}).get("method") == "isolation_forest":
+        steps.append(("anomaly", AnomalyScore(random_state=seed)))
+    steps += [("select", selector), ("model", build_model(model_config, task=task))]
+    return Pipeline(steps)
+
+
+def selected_feature_names(pipeline) -> list:
+    """Names of the inputs the final estimator receives (after preprocessing and selection)."""
+    return list(pipeline[:-1].get_feature_names_out())
 
 def adaboost(max_depth: int = 1, **params):
     """
@@ -113,9 +130,7 @@ _MODELS = {
     "logistic_regression": LogisticRegression,
     "decision_tree": DecisionTreeClassifier,
     "dummy": DummyClassifier,
-    # always predicts the most frequent class -- the floor every real model must beat
-    # week 4: an ensemble of decision trees, each trained on a bootstrap sample of the rows with a
-    # random subset of features at every split; predictions are averaged. Untuned for now.
+    # "dummy" predicts the most frequent class: the floor every real model must beat
     "random_forest": RandomForestClassifier,
     "oblique_random_forest": oblique_random_forest,
     "adaboost": adaboost,

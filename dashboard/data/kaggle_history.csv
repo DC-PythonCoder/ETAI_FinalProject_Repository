@@ -1,0 +1,16 @@
+# README "History of Kaggle submissions"
+n,date,label,score,phase
+1,24/11,XGBoost,0.79342,shuffled_cv
+2,09/12,Logistic regression,0.78239,shuffled_cv
+3,09/12,Naive Bayes,0.68902,shuffled_cv
+4,09/12,Decision tree,0.75500,shuffled_cv
+5,09/12,Random forest,0.79411,shuffled_cv
+6,09/12,Oblique random forest,0.78260,shuffled_cv
+7,09/12,AdaBoost,0.78422,shuffled_cv
+8,09/12,Hist gradient boosting,0.78604,shuffled_cv
+9,09/12,Gradient boosting,0.79396,shuffled_cv
+10,14/12,Everyone returns (baseline),0.76409,time_aware
+11,14/12,RF threshold 0.47,0.78048,time_aware
+12,14/12,RF no class_weight,0.79807,time_aware
+13,14/12,Ensemble RF+LR+XGB,0.79197,time_aware
+14,16/12,Ensemble + per-member selection,0.80303,time_aware

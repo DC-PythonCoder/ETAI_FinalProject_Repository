@@ -1,0 +1,145 @@
+Run: 20261220_192222
+Task: regression
+Runtime: Python 3.14.3, scikit-learn 1.9.1
+History: task-specific, fitted inside each fold
+Configured feature selection before tuning: {'enabled': True, 'method': 'rfe', 'k': 55, 'step': 0.1}
+Imputation: {'numeric_strategy': 'iterative', 'categorical_strategy': 'most_frequent'}
+Model: random_forest  params={'n_estimators': 300, 'min_samples_leaf': 10, 'max_depth': 30, 'max_features': 1.0, 'random_state': 42, 'n_jobs': -1}
+Preprocessing: encoder=onehot  scaler=robust
+CV: 5 folds, fold_history_gap90
+Metrics: ['neg_root_mean_squared_error', 'neg_mean_absolute_error', 'r2']
+Selection metric: neg_root_mean_squared_error
+Tuning: Optuna, 30 trials x 2 inner folds, nested CV, random_state=42
+Internal holdout: latest 20% of purchases, gap_days=90 (evaluated after model selection)
+============================================================
+
+Hyperparameters from config.yaml: {'n_estimators': 300, 'min_samples_leaf': 10, 'max_depth': 30, 'max_features': 1.0, 'random_state': 42, 'n_jobs': -1}
+
+Cross-validation (5 fold_history_gap90 folds, selection metric: neg_root_mean_squared_error)
+
+ fold     train  validation     gap  neg_root_mean_squared_error  neg_mean_absolute_error    r2
+    1 -1198.876   -1998.911 800.034                    -1998.911                -1253.802 0.119
+    2 -1196.842   -1895.714 698.872                    -1895.714                -1281.362 0.257
+    3 -1172.100   -2003.923 831.824                    -2003.923                -1257.521 0.345
+    4 -1193.676   -1993.607 799.931                    -1993.607                -1203.676 0.509
+    5 -1192.991   -1563.560 370.569                    -1563.560                -1137.916 0.589
+
+                                 mean     std
+neg_root_mean_squared_error -1891.143 188.523
+neg_mean_absolute_error     -1226.855  57.195
+r2                              0.364   0.189
+
+neg_root_mean_squared_error: train-validation gap mean = +700.246
+
+No-model floor (dummy mean, same folds): neg_root_mean_squared_error = -2473.052
+
+Nested cross-validation (the tuning procedure, estimated honestly) (5 fold_history_gap90 folds, selection metric: neg_root_mean_squared_error)
+
+ fold     train  validation      gap  neg_root_mean_squared_error  neg_mean_absolute_error    r2  inner_best  model__max_depth  model__min_samples_leaf model__max_features  select__n_features_to_select
+    1  -872.533   -1996.279 1123.746                    -1996.279                -1251.371 0.122   -1556.779                 6                        1                sqrt                            60
+    2 -1382.369   -1906.799  524.430                    -1906.799                -1294.276 0.248   -1651.725                 4                       12               0.500                            53
+    3 -1240.236   -2030.128  789.893                    -2030.128                -1248.240 0.328   -1778.586                26                       13               1.000                            57
+    4 -1270.167   -1995.178  725.011                    -1995.178                -1205.445 0.508   -1994.341                14                       13               1.000                            54
+    5 -1271.578   -1555.042  283.464                    -1555.042                -1128.279 0.594   -1949.197                20                       13               1.000                            47
+
+                                 mean     std
+neg_root_mean_squared_error -1896.685 196.373
+neg_mean_absolute_error     -1225.522  62.791
+r2                              0.360   0.192
+
+neg_root_mean_squared_error: train-validation gap mean = +689.309
+
+Tuning on the whole development set (30 Optuna trials, metric: neg_root_mean_squared_error)
+Best hyperparameters: {'model__max_depth': 13, 'model__min_samples_leaf': 8, 'model__max_features': 1.0, 'select__n_features_to_select': 55}
+Best mean CV score:   -1904.059  (the maximum over all trials -- optimistic)
+
+Top 5 trials:
+ trial  mean neg_root_mean_squared_error  model__max_depth model__max_features  model__min_samples_leaf  select__n_features_to_select     std
+    17                         -1904.059                13               1.000                        8                            55 127.225
+    18                         -1904.363                14               1.000                        4                            55 129.039
+    22                         -1907.310                 6               1.000                        5                            40 152.384
+    21                         -1908.543                 6               1.000                       11                            51 146.900
+    20                         -1909.768                 5               1.000                        5                            54 153.039
+
+Optimism check (nested CV):
+  tuning score inside the outer folds (inner_best) mean = -1786.126
+  honest score on the outer folds (validation)     mean = -1896.685
+  optimism = +110.560   -> report the honest one
+
+Out-of-fold predictions:
+Regression evaluation (2210 observations)
+RMSE: 1904.80 EUR
+MAE:  1225.52 EUR
+R²:   0.3872
+
+
+Internal chronological holdout (actual returners):
+Regression evaluation (694 observations)
+RMSE: 2511.77 EUR
+MAE:  1257.01 EUR
+R²:   0.4082
+
+
+Feature selection: RFE, 55/147 features retained
+  - numeric__customer_tenure_days
+  - numeric__prior_std_purchase_value
+  - numeric__spend_180d
+  - numeric__spend_365d
+  - numeric__discount_share
+  - numeric__month
+  - numeric__hist_mean_spend_next
+  - categorical__payment_type_Maybe Tomorrow Payment 10
+  - categorical__payment_type_Maybe Tomorrow Payment 9
+  - categorical__salesperson_VLOOKUP Master 1
+  - categorical__salesperson_VLOOKUP Master 2
+  - categorical__salesperson_VLOOKUP Master 5
+  - categorical__salesperson_VLOOKUP Master 7
+  - categorical__commercial_zone_Decorative Dashboard Zone 3
+  - categorical__commercial_zone_Decorative Dashboard Zone 4
+  - categorical__transport_method_Maybe Tomorrow Delivery 10
+  - categorical__transport_method_Maybe Tomorrow Delivery 11
+  - categorical__transport_method_Maybe Tomorrow Delivery 22
+  - categorical__transport_method_Maybe Tomorrow Delivery 30
+  - categorical__transport_method_Maybe Tomorrow Delivery 32
+  - categorical__transport_method_Maybe Tomorrow Delivery 35
+  - categorical__transport_method_Maybe Tomorrow Delivery 36
+  - categorical__transport_method_Maybe Tomorrow Delivery 38
+  - categorical__transport_method_Maybe Tomorrow Delivery 41
+  - categorical__transport_method_Maybe Tomorrow Delivery 44
+  - categorical__transport_method_Maybe Tomorrow Delivery 45
+  - categorical__transport_method_Maybe Tomorrow Delivery 49
+  - categorical__transport_method_Maybe Tomorrow Delivery 50
+  - categorical__transport_method_Maybe Tomorrow Delivery 52
+  - categorical__transport_method_Maybe Tomorrow Delivery 53
+  - categorical__transport_method_Maybe Tomorrow Delivery 56
+  - categorical__transport_method_Maybe Tomorrow Delivery 59
+  - categorical__transport_method_Maybe Tomorrow Delivery 62
+  - categorical__transport_method_Maybe Tomorrow Delivery 63
+  - categorical__transport_method_Maybe Tomorrow Delivery 68
+  - categorical__transport_method_Maybe Tomorrow Delivery 7
+  - categorical__transport_method_Maybe Tomorrow Delivery 73
+  - categorical__transport_method_Maybe Tomorrow Delivery 74
+  - categorical__transport_method_Maybe Tomorrow Delivery 75
+  - categorical__transport_method_Maybe Tomorrow Delivery 78
+  - categorical__transport_method_Maybe Tomorrow Delivery 80
+  - categorical__transport_method_Maybe Tomorrow Delivery 82
+  - categorical__warehouse_Final Excel Warehouse 1
+  - categorical__warehouse_Final Excel Warehouse 3
+  - categorical__document_series_Ctrl Z Series 3
+  - categorical__commercial_region_Region RG12: We Will See Later
+  - categorical__commercial_region_Region RG19: We Will See Later
+  - categorical__commercial_region_Region RG23: We Will See Later
+  - categorical__commercial_region_Region RG24: We Will See Later
+  - categorical__commercial_region_Region RG27: We Will See Later
+  - categorical__commercial_region_Region RG28: We Will See Later
+  - categorical__commercial_region_Region RG31: We Will See Later
+  - categorical__commercial_region_Region RG32: We Will See Later
+  - categorical__commercial_region_Region RG34: We Will See Later
+  - categorical__commercial_region_Region RG7: We Will See Later
+
+Scoreboard:
+            run         model  tuned encoder scaler fs_method  fs_k  neg_root_mean_squared_error     std   untuned     floor
+20261220_143214 random_forest   True  onehot robust       rfe    55                    -1896.685 196.373 -1891.143 -2473.052
+20261220_192222 random_forest   True  onehot robust       rfe    55                    -1896.685 196.373 -1891.143 -2473.052
+
+Final regressor fitted on 3425 returning purchases with known spend.
