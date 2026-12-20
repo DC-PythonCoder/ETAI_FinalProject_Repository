@@ -109,7 +109,7 @@ Compared with the original rerun, mean validation RMSE fell from €1,990 to €
 
 ## Kaggle Submission History
 
-Group01 selected [submission #14](kaggle_submissions/kaggle_submission.csv) for [Kaggle final scoring](https://www.kaggle.com/competitions/customer-repurchase-prediction/submissions). It scored **0.80303 public F1**.
+Group01 selected [submission #15](kaggle_submissions/kaggle_submission.csv) for [Kaggle final scoring](https://www.kaggle.com/competitions/customer-repurchase-prediction/submissions). It scored **0.80198 public F1**.
 
 | # | Date (2026) | Model or change | Threshold | Public F1 |
 |---:|:---|:---|---:|---:|
@@ -126,8 +126,8 @@ Group01 selected [submission #14](kaggle_submissions/kaggle_submission.csv) for 
 | 11 | 14 Dec | Random forest with balanced class weights | 0.47 | 0.78048 |
 | 12 | 14 Dec | Random forest without class weights | 0.43 | 0.79807 |
 | 13 | 14 Dec | Random forest + logistic regression + XGBoost | 0.44 | 0.79197 |
-| 14 | 16 Dec | Final soft voting ensemble · ANOVA for random forest, RFE for logistic regression, all features for XGBoost. With separate feature selection per model | 0.46 | **0.80303** |
-| 15 | 20 Dec | Soft voting ensemble · ANOVA for random forest, RFE for logistic regression, all features for XGBoost | 0.45 | 0.80198 |
+| 14 | 16 Dec | Soft voting ensemble · ANOVA for random forest, RFE for logistic regression, all features for XGBoost. With separate feature selection per model | 0.46 | **0.80303** |
+| 15 | 20 Dec | Final Soft voting ensemble · ANOVA for random forest, RFE for logistic regression, all features for XGBoost. With separate feature selection per model | 0.45 | **0.80198** |
 
 Runs 1–9 used shuffled stratified cross-validation. After the baseline in run 10, runs 11–15 used chronological validation with a 90-day gap. A dash means the threshold was unrecorded or inapplicable.
 
