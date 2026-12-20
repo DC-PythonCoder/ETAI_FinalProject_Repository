@@ -25,6 +25,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sklearn.dummy import DummyClassifier
 from xgboost import XGBClassifier
 
+from src.features import CustomerHistory
 from src.preprocessing import AnomalyScore, build_preprocessor
 from src.selection import build_selector
 
@@ -87,7 +88,10 @@ def build_pipeline(preprocessing_config: dict, model_config: dict,
 
     selector = build_selector(feature_selection_config, task=task, seed=seed)
 
-    steps = [("prep", build_preprocessor(preprocessing_config, task=task, seed=seed))]
+    steps = []
+    if preprocessing_config.get("history_columns"):
+        steps.append(("history", CustomerHistory(task)))
+    steps.append(("prep", build_preprocessor(preprocessing_config, task=task, seed=seed)))
     if (preprocessing_config.get("outliers", {}) or {}).get("method") == "isolation_forest":
         steps.append(("anomaly", AnomalyScore(random_state=seed)))
     steps += [("select", selector), ("model", build_model(model_config, task=task))]

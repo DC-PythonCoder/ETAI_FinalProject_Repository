@@ -5,6 +5,7 @@ module; it only makes the experiments in notebooks/ short and consistent.
 """
 import copy
 
+from src.features import CustomerHistory, feature_columns
 from sklearn.base import clone
 from sklearn.metrics import f1_score, roc_auc_score
 
@@ -17,12 +18,12 @@ from src.model import build_pipeline
 from src.validation import build_cv, chronological_holdout
 
 CLASSIFIER_DEFAULTS = {
-    "logistic_regression": {"max_iter": 3000, "class_weight": "balanced"},
+    "logistic_regression": {"max_iter": 3000, "solver": "liblinear", "random_state": 42, "class_weight": "balanced"},
     "naive_bayes": {},
     "decision_tree": {"max_depth": 6, "class_weight": "balanced", "random_state": 42},
     "random_forest": {"n_estimators": 300, "min_samples_leaf": 10, "class_weight": "balanced",
                       "random_state": 42, "n_jobs": -1},
-    "oblique_random_forest": {"n_estimators": 200, "n_components": 10, "random_state": 42, "n_jobs": -1},
+    "oblique_random_forest": {"n_estimators": 200, "n_components": 10, "random_state": 42, "n_jobs": 1},
     "adaboost": {"max_depth": 1, "n_estimators": 200, "learning_rate": 0.5, "random_state": 42},
     "gradient_boosting": {"random_state": 42},
     "hist_gradient_boosting": {"class_weight": "balanced", "random_state": 42},
@@ -63,7 +64,7 @@ def evaluate_variant(dev: pd.DataFrame, config: dict, model: str, params: dict =
         base_prep = {**cfg["preprocessing"],
                      "numeric_features": [c for c in cfg["raw_features"] if c in config["preprocessing"]["numeric_features"]],
                      "categorical_features": [c for c in cfg["raw_features"] if c in config["preprocessing"]["categorical_features"]]}
-        cfg["preprocessing"] = extend_preprocessing_config(base_prep, features)
+        cfg["preprocessing"] = extend_preprocessing_config(base_prep, features, task)
     if cv_scheme is not None:
         cfg["cv"]["scheme"] = cv_scheme
     if preprocessing:                                   # e.g. {"encoder": "target"} or {"outliers": {...}}
@@ -85,14 +86,14 @@ def evaluate_variant(dev: pd.DataFrame, config: dict, model: str, params: dict =
         scorers = build_scorers(["f1", "roc_auc", "average_precision"])
         folds, oof = cross_validate_pipeline(pipe, X, y, cv, scorers, "f1")
         thr, f1_thr = best_threshold(y, oof)
-        row = {"model": model, "n_features": X.shape[1], "f1@0.5": folds["f1"].mean(), "f1@best_thr": f1_thr,
+        row = {"model": model, "n_features": len(feature_columns(cfg["preprocessing"])), "f1@0.5": folds["f1"].mean(), "f1@best_thr": f1_thr,
                "best_thr": thr, "roc_auc": folds["roc_auc"].mean(), "roc_auc_std": folds["roc_auc"].std(ddof=1),
                "average_precision": folds["average_precision"].mean(),
                "train_val_gap_f1": folds["gap"].mean(), "fold_auc": folds["roc_auc"].to_numpy()}
     else:
         scorers = build_scorers(["neg_root_mean_squared_error", "neg_mean_absolute_error", "r2"])
         folds, oof = cross_validate_pipeline(pipe, X, y, cv, scorers, "neg_root_mean_squared_error", task="regression")
-        row = {"model": model, "log_target": log_target, "n_features": X.shape[1],
+        row = {"model": model, "log_target": log_target, "n_features": len(feature_columns(cfg["preprocessing"])),
                "rmse": -folds["neg_root_mean_squared_error"].mean(),
                "rmse_std": folds["neg_root_mean_squared_error"].std(ddof=1),
                "mae": -folds["neg_mean_absolute_error"].mean(), "r2": folds["r2"].mean(),
@@ -100,24 +101,16 @@ def evaluate_variant(dev: pd.DataFrame, config: dict, model: str, params: dict =
     return (row, oof, y) if return_oof else row
 
 
-def fold_ratio(config: dict) -> float:
-    """Validation/training size ratio used by the corrected paired t-test (forward chaining: ~1/(k-1))."""
-    k = config["cv"]["n_splits"]
-    return 1 / (k - 1)
+def fold_ratio(config, dev):
+    """Mean validation/train ratio for an approximate, descriptive paired comparison."""
+    cv = build_cv(config["cv"], dev["purchase_date"])
+    return float(np.mean([len(va) / len(tr) for tr, va in cv.split(dev)]))
 
 
-def holdout_check(models: list, dev: pd.DataFrame, holdout: pd.DataFrame, config: dict,
-                  half_life: float = None, last_years: float = None) -> dict:
-    """
-    Classification variant scored twice: chronological CV on the development rows (ROC-AUC,
-    F1 at the F1-optimal out-of-fold threshold) and the locked holdout (ROC-AUC, F1 at that
-    same development threshold). `models` are pipelines whose probabilities are averaged
-    (one model = itself; several = soft-voting ensemble).
-    - half_life: weight training purchases by 0.5 ** (age in years / half_life);
-    - last_years: train only on the last `last_years` years before each validation block.
-    """
+def compare_classifiers(models: list, dev: pd.DataFrame, config: dict,
+                        half_life: float = None, last_years: float = None) -> dict:
+    """Compare recency weights and probability averages on development folds only."""
     X, y, e = split_features_target(dev, config["data"], config["preprocessing"])
-    Xh, yh, _ = split_features_target(holdout, config["data"], config["preprocessing"])
     dates = e["purchase_date"]
 
     def train_rows(idx):
@@ -142,9 +135,7 @@ def holdout_check(models: list, dev: pd.DataFrame, holdout: pd.DataFrame, config
         oof[va] = fit_predict(train_rows(tr), X.iloc[va])
     thr, f1_cv = best_threshold(y, oof)
     known = ~np.isnan(oof)
-    ph = fit_predict(train_rows(np.arange(len(X))), Xh)
-    return {"cv_roc_auc": roc_auc_score(y[known], oof[known]), "cv_f1@thr": f1_cv, "threshold": thr,
-            "holdout_roc_auc": roc_auc_score(yh, ph), "holdout_f1@dev_thr": f1_score(yh, ph >= thr)}
+    return {"cv_roc_auc": roc_auc_score(y[known], oof[known]), "cv_f1@thr": f1_cv, "threshold": thr}
 
 
 # ---------------------------------------------------------------- feature selection experiments
@@ -167,7 +158,8 @@ def _selection_pipeline(preprocessing_config: dict, fs_config: dict, task: str, 
     from sklearn.pipeline import Pipeline
     from src.preprocessing import build_preprocessor
     from src.selection import build_selector
-    return Pipeline([("prep", build_preprocessor(preprocessing_config, task=task, seed=seed)),
+    steps = [("history", CustomerHistory(task))] if preprocessing_config.get("history_columns") else []
+    return Pipeline(steps + [("prep", build_preprocessor(preprocessing_config, task=task, seed=seed)),
                      ("select", build_selector({**fs_config, "enabled": True}, task=task, seed=seed))])
 
 
@@ -197,7 +189,7 @@ def noise_test(dev: pd.DataFrame, config: dict, methods: dict, k_noise: int = 20
             continue
         start = time.time()
         pipe = _selection_pipeline(cfg["preprocessing"], fs, config["task"], seed).fit(X.iloc[train_idx], y.iloc[train_idx])
-        names = pipe["prep"].get_feature_names_out()
+        names = pipe[:-1].get_feature_names_out()
         kept = pipe["select"].get_support()
         is_synth = np.array([n.startswith("numeric__noise_") for n in names])
         is_rn = np.array([n == "numeric__random_noise" for n in names])
@@ -220,7 +212,7 @@ def selection_stability(dev: pd.DataFrame, config: dict, fs_config: dict, seed: 
     for train_idx, _ in build_cv(config["cv"], e["purchase_date"]).split(X):
         pipe = _selection_pipeline(config["preprocessing"], fs_config, config["task"], seed)
         pipe.fit(X.iloc[train_idx], y.iloc[train_idx])
-        fold_names = pipe["prep"].get_feature_names_out()
+        fold_names = pipe[:-1].get_feature_names_out()
         names = fold_names if names is None else names
         sets.append(set(fold_names[pipe["select"].get_support()]))
     pairs = [len(a & b) / len(a | b) for i, a in enumerate(sets) for b in sets[i + 1:] if a | b]

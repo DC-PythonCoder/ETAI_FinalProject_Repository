@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 import joblib
+import sklearn
 import numpy as np
 import optuna
 import pandas as pd
@@ -25,7 +26,7 @@ from src.data import load_data, load_new_data, load_training_data
 from src.evaluate import build_scorers, cross_validate_pipeline, cv_report, regression_report
 from src.features import split_features_target
 from src.model import build_pipeline, selected_feature_names, search_space_for
-from src.results import save_run, save_scores, scoreboard
+from src.results import fit_diagnostics, load_artifact, save_run, save_scores, scoreboard
 from src.tuning import nested_cross_validate, tune_pipeline, tuning_report
 from src.validation import build_cv, chronological_holdout, cv_label
 
@@ -41,7 +42,7 @@ def known_returners(df: pd.DataFrame) -> pd.DataFrame:
 
 def predict_saved(config: dict) -> None:
     """Predict spend for the test purchases that the classifier predicted to return."""
-    model = joblib.load(config["output"]["model_path"])["pipeline"]
+    model = load_artifact(config)["pipeline"]
     df = load_new_data(config)
     X_new, _, _ = split_features_target(df, config["data"], config["preprocessing"])
 
@@ -125,7 +126,9 @@ def train(config: dict) -> None:
             raise ValueError(f"tuning is enabled but config.yaml has no tuning.search_spaces for "
                              f"'{model_type}'. Add one, or set tuning.enabled: false.")
         search_space = search_space_for(config["model"], search_spaces[model_type])
-        if not fs_cfg.get("enabled", False):
+        if fs_cfg.get("method") == "rfe" and "select__k" in search_space:
+            search_space["select__n_features_to_select"] = search_space.pop("select__k")
+        if not fs_cfg.get("enabled", False) or fs_cfg.get("method", "kbest") not in ("kbest", "rfe"):
             search_space = {k: v for k, v in search_space.items() if not k.startswith("select__")}
 
         n_trials, tuning_seed = tuning_cfg["n_trials"], tuning_cfg["random_state"]
@@ -192,7 +195,7 @@ def train(config: dict) -> None:
     final_model = clone(pipeline).fit(X, y)
     model_path = Path(config["output"]["model_path"])
     model_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"pipeline": final_model}, model_path)
+    joblib.dump({"sklearn_version": sklearn.__version__, "run": run, "pipeline": final_model}, model_path)
     report += f"\nFinal regressor fitted on {len(X)} returning purchases with known spend.\n"
     print(f"Saved regressor: {model_path}")
 
@@ -210,7 +213,8 @@ def main():
     if args.predict:
         predict_saved(config)
     else:
-        train(config)
+        with fit_diagnostics():
+            train(config)
 
 
 if __name__ == "__main__":

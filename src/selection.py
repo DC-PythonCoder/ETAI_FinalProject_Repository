@@ -76,7 +76,7 @@ class VoteSelector(SelectorMixin, BaseEstimator):
         if self.task == "classification":
             forest = RandomForestClassifier(n_estimators=200, min_samples_leaf=20, random_state=self.random_state, n_jobs=-1)
             booster = GradientBoostingClassifier(random_state=self.random_state)
-            sparse = LogisticRegression(penalty="l1", C=self.l1_strength, solver="liblinear")
+            sparse = LogisticRegression(l1_ratio=1.0, random_state=self.random_state, C=self.l1_strength, solver="liblinear")
         else:
             forest = RandomForestRegressor(n_estimators=200, min_samples_leaf=20, random_state=self.random_state, n_jobs=-1)
             booster = GradientBoostingRegressor(random_state=self.random_state)
@@ -118,7 +118,7 @@ def build_selector(fs_config: dict, task: str = "classification", seed: int = 42
 
     if method == "from_model":
         if fs.get("estimator", "random_forest") == "l1":
-            est = LogisticRegression(penalty="l1", C=fs.get("l1_strength", 0.01), solver="liblinear") if classification \
+            est = LogisticRegression(l1_ratio=1.0, random_state=seed, C=fs.get("l1_strength", 0.01), solver="liblinear") if classification \
                 else Lasso(alpha=fs.get("l1_strength", 0.01) * 1000, max_iter=5000)
             return SelectFromModel(est, threshold=1e-8)
         est = RandomForestClassifier(n_estimators=200, min_samples_leaf=20, random_state=seed, n_jobs=-1) if classification \
@@ -126,7 +126,7 @@ def build_selector(fs_config: dict, task: str = "classification", seed: int = 42
         return SelectFromModel(est, threshold=fs.get("threshold", "mean"))
 
     if method == "rfe":
-        est = LogisticRegression(C=0.1, max_iter=3000) if classification else Ridge(alpha=10.0)
+        est = LogisticRegression(C=0.1, solver="liblinear", random_state=seed, max_iter=3000) if classification else Ridge(alpha=10.0)
         return RFE(est, n_features_to_select=fs.get("k", 30), step=fs.get("step", 0.1))
 
     if method == "vote":

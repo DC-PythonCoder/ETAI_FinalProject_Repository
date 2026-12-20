@@ -41,8 +41,8 @@ def shap_values(pipeline, X: pd.DataFrame, X_background: pd.DataFrame, task: str
                 n_background: int = 100, seed: int = 42) -> shap.Explanation:
     """
     SHAP explanation of the rows of X. Classification explains P(return); regression explains
-    the predicted spend in EUR. Tree models use TreeExplainer with an interventional
-    background; other models use the model-agnostic explainer.
+    the predicted spend in EUR. Classification trees use an interventional
+    background and the spend forest uses training path frequencies. The fallback is permutation SHAP.
 
     For a soft-voting ensemble (mean of the members' probabilities) the SHAP values are the
     mean of the members' SHAP values, input by input (an input a member does not use counts
@@ -68,8 +68,10 @@ def shap_values(pipeline, X: pd.DataFrame, X_background: pd.DataFrame, task: str
         if task == "classification":
             explainer = shap.TreeExplainer(model, data=background, model_output="probability")
         else:
-            explainer = shap.TreeExplainer(model, data=background)
-        explanation = explainer(Z, check_additivity=False)
+            # For the fitted forest, use the tree paths' training frequencies.
+            # Interventional tree SHAP had small but measurable EUR residuals.
+            explainer = shap.TreeExplainer(model, feature_perturbation="tree_path_dependent")
+        explanation = explainer(Z, check_additivity=(task == "regression"))
     except Exception:
         predict = (lambda z: model.predict_proba(z)[:, 1]) if task == "classification" else model.predict
         explanation = shap.PermutationExplainer(predict, background.to_numpy(), feature_names=list(Z.columns),
@@ -94,6 +96,19 @@ def lime_explanations(pipeline, X_background: pd.DataFrame, X_rows: pd.DataFrame
     values, so they are filled (median / most frequent); the `_was_missing` flags keep the
     information that a value was missing.
     """
+    # LIME perturbs the engineered values. Freeze the same training-only lookup
+    # as prediction, then score through preprocessing, selection and the model.
+    if preprocessing_config.get("history_columns"):
+        from copy import copy
+        ensemble = hasattr(pipeline, "estimators_")
+        first = pipeline.estimators_[0] if ensemble else pipeline
+        lookup = first.named_steps["history"]
+        X_background, X_rows = lookup.transform(X_background), lookup.transform(X_rows)
+        if ensemble:
+            pipeline = copy(pipeline)
+            pipeline.estimators_ = [member[1:] for member in pipeline.estimators_]
+        else:
+            pipeline = pipeline[1:]
     columns = feature_columns(preprocessing_config)
     categorical = preprocessing_config["categorical_features"]
     categories = {c: sorted(X_background[c].dropna().astype(str).unique()) for c in categorical}

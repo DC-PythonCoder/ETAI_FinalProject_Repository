@@ -13,10 +13,10 @@ Both models must be trained first (main_classification.py and main_regression.py
 import argparse
 import json
 
-import joblib
 import numpy as np
 
 from src.config import load_config
+from src.results import load_artifact
 from src.data import load_new_data
 from src.features import split_features_target
 
@@ -25,8 +25,8 @@ def predict_purchase(input_json: str, config_path: str = "config.yaml") -> dict:
     clf_cfg = load_config("classification", config_path)
     reg_cfg = load_config("regression", config_path)
 
-    classifier = joblib.load(clf_cfg["output"]["model_path"])
-    regressor = joblib.load(reg_cfg["output"]["model_path"])["pipeline"]
+    classifier = load_artifact(clf_cfg)
+    regressor = load_artifact(reg_cfg)["pipeline"]
 
     # Each model gets the features of its own configuration.
     X_clf, _, _ = split_features_target(load_new_data(clf_cfg, input_json), clf_cfg["data"], clf_cfg["preprocessing"])

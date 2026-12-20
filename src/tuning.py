@@ -61,13 +61,22 @@ def tune_pipeline(pipeline, X, y, cv, scorer: str, search_space: dict, n_trials:
         candidate = clone(pipeline).set_params(**params)
         scores = cross_val_score(
             candidate, X, y, cv=cv,
-            scoring=scorer, n_jobs=n_jobs
+            scoring=scorer, n_jobs=n_jobs, error_score="raise"
         )
 
         trial.set_user_attr("std", float(scores.std(ddof=1)))
         return scores.mean()
 
     study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=random_state))
+    # Include the configured model so a small search can always keep the baseline.
+    defaults = pipeline.get_params()
+    initial = {k: defaults.get(k) for k in search_space}
+    def supported(value, spec):
+        if spec["type"] == "categorical":
+            return value in spec["choices"]
+        return value is not None and spec["low"] <= value <= spec["high"]
+    if all(supported(v, search_space[k]) for k, v in initial.items()):
+        study.enqueue_trial(initial)
     study.optimize(objective, n_trials=n_trials, show_progress_bar=False)
     best_pipeline = clone(pipeline).set_params(**study.best_params)
     return best_pipeline, study
@@ -92,6 +101,7 @@ def nested_cross_validate(
     rows = []
     oof_predictions = np.full(len(X), np.nan)
     for fold, (train_idx, val_idx) in enumerate(outer_cv.split(X, y), start=1):
+        print(f"  Outer fold {fold}/{outer_cv.get_n_splits()} ({n_trials} trials)", flush=True)
         X_train, y_train = X.iloc[train_idx], y.iloc[train_idx]
         X_val, y_val = X.iloc[val_idx], y.iloc[val_idx]
 

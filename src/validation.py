@@ -5,6 +5,8 @@ Both targets look 90 days into the future, so a training purchase made less than
 before the validation period has a label that already depends on validation-period
 purchases. Every split below therefore keeps a calendar-day gap between the two parts.
 """
+from datetime import timedelta
+
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import BaseCrossValidator, StratifiedKFold, TimeSeriesSplit
@@ -34,7 +36,7 @@ class ChronologicalSplit(BaseCrossValidator):
             raise ValueError("Chronological CV requires valid, sorted dates.")
 
         for train_idx, val_idx in TimeSeriesSplit(n_splits=self.n_splits).split(X):
-            cutoff = dates.iloc[val_idx].min() - pd.Timedelta(days=self.gap_days)
+            cutoff = dates.iloc[val_idx].min() - timedelta(days=self.gap_days)
             train_idx = train_idx[np.asarray(dates.iloc[train_idx] < cutoff)]
             if len(train_idx) == 0:
                 raise ValueError(f"No training rows left after the {self.gap_days}-day gap; "
@@ -61,7 +63,7 @@ def cv_label(cv_config: dict) -> str:
     """Short description used in reports and in the scoreboard."""
     scheme = cv_config.get("scheme", "chronological")
     if scheme == "chronological":
-        return f"chronological_gap{cv_config.get('gap_days', 90)}"
+        return f"fold_history_gap{cv_config.get('gap_days', 90)}"
     return scheme
 
 
@@ -73,7 +75,7 @@ def chronological_holdout(df: pd.DataFrame, size: float, gap_days: int, date_col
     ordered = df.sort_values(date_column, kind="stable")
     cutoff = ordered.iloc[int(len(ordered) * (1 - size))][date_column]
 
-    dev = ordered.loc[ordered[date_column] < cutoff - pd.Timedelta(days=gap_days)].copy()
+    dev = ordered.loc[ordered[date_column] < cutoff - timedelta(days=gap_days)].copy()
     holdout = ordered.loc[ordered[date_column] >= cutoff].copy()
     if dev.empty or holdout.empty:
         raise ValueError("Empty development or holdout set.")

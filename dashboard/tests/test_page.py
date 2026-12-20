@@ -35,16 +35,23 @@ class PageTest(unittest.TestCase):
         self.assertEqual(self.html.count('<section class="screen"'), 9)
 
     def test_numbers_come_from_reports(self):
-        self.assertIn("0.745", self.html)
+        self.assertIn("<b>0.745</b>", self.html)
         self.assertIn("1,992", self.html)  # out-of-fold RMSE from the regression report
         other = dataclasses.replace(self.data, clf=dataclasses.replace(self.data.clf, f1=0.777))
         html = render_page(build_screens(other), generated_from="x")
-        self.assertIn("0.777", html)
-        self.assertNotIn("0.745", html)
+        self.assertIn("<b>0.777</b>", html)
+        self.assertNotIn("<b>0.745</b>", html)
+
+    def test_shap_for_both_models(self):
+        screen = build_screens(self.data)[5]
+        self.assertEqual(len(screen.visuals), 4)
+        self.assertIn("conditional spend", screen.visuals[1])
+        self.assertIn("Conditional spend", screen.visuals[3])
 
     def test_validation_optimism_matches_notebook(self):
         screen = build_screens(self.data)[2]
-        self.assertEqual(screen.numbers[0].value, "+0.024")  # notebook 02 cell 5, not 0.793 - 0.770
+        row = self.data.validation.set_index("model").loc["xgboost"]
+        self.assertEqual(screen.numbers[0].value, f"{row.stratified - row.chronological:+.3f}")
 
     def test_segments_counted_as_purchases(self):
         beyond = build_screens(self.data)[6]
@@ -54,9 +61,9 @@ class PageTest(unittest.TestCase):
     def test_regression_rmse_compared_on_same_folds(self):
         reg = build_screens(self.data)[4]
         values = [n.value for n in reg.numbers]
-        self.assertIn("1,992 €", values)      # out-of-fold CV RMSE ...
+        self.assertIn("1,990 €", values)      # mean fold RMSE ...
         self.assertIn("2,473 €", values)      # ... next to the floor on the same folds
-        self.assertNotIn("2,489 €", values)   # holdout RMSE is not set against the CV floor
+        self.assertIn("2,489 €", values)  # labelled separately from CV
 
     def test_confusion_matrix_titled_with_its_threshold(self):
         self.assertIn("threshold 0.43", build_screens(self.data)[3].visuals[1])

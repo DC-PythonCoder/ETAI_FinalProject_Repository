@@ -35,7 +35,7 @@ def cross_validate_pipeline(pipeline, X, y, cv, scorers: dict, selection_metric:
       NaN for rows never validated (the first block in chronological CV).
     """
     scores = cross_validate(pipeline, X, y, cv=cv, scoring=scorers, return_train_score=True,
-                            return_estimator=True, return_indices=True, n_jobs=n_jobs)
+                            return_estimator=True, return_indices=True, n_jobs=n_jobs, error_score="raise")
     fold_scores = pd.DataFrame({"fold": range(1, cv.get_n_splits() + 1)})
     fold_scores["train"] = scores[f"train_{selection_metric}"]
     fold_scores["validation"] = scores[f"test_{selection_metric}"]

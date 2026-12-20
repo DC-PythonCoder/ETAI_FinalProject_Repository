@@ -16,7 +16,7 @@ def load_data(path: str) -> pd.DataFrame:
 def load_labelled_history(config: dict) -> pd.DataFrame:
     """
     Cleaned labelled purchases (train.csv without the empty rows and duplicates), sorted by
-    date. Used for training and as the customers' known history when predicting.
+    date. Used for training and for the cleaning audit.
     """
     df = clean_dataset(load_data(config["data"]["path"]), config["diagnostics"])
     df = drop_invalid_training_rows(df, config["diagnostics"])
@@ -33,7 +33,33 @@ def _clientes(config: dict):
 def load_training_data(config: dict) -> pd.DataFrame:
     """Labelled purchases ready for modelling, with the engineered features, sorted by date."""
     df = load_labelled_history(config)
-    return build_features(df, config.get("features"), history=df, clientes=_clientes(config))
+    return build_features(df, config.get("features"), clientes=_clientes(config))
+
+
+def _validate_purchase(raw: pd.DataFrame, config: dict) -> pd.DataFrame:
+    if raw.empty or "purchase_date" not in raw or pd.isna(pd.to_datetime(raw.at[0, "purchase_date"], errors="coerce")):
+        raise ValueError("A valid purchase_date is required.")
+    if {"repeat_purchase_90d", "spend_next_90d"}.intersection(raw):
+        raise ValueError("Remove future targets from the purchase.")
+    for col in config["raw_features"] + ["customer_id"]:
+        if col not in raw or col in config["preprocessing"]["categorical_features"]:
+            continue
+        if raw[col].isna().all():
+            raw[col] = np.nan
+            continue
+        value = pd.to_numeric(raw.at[0, col], errors="coerce")
+        if not np.isfinite(value):
+            raise ValueError(f"{col} must be a finite number.")
+        raw[col] = value
+    if "Total a Pagar" not in raw or pd.isna(raw.at[0, "Total a Pagar"]):
+        raise ValueError("A numeric Total a Pagar is required.")
+    if "prior_purchase_count" in raw and raw.at[0, "prior_purchase_count"] == 0:
+        for field in ("customer_tenure_days", "prior_total_spend", "purchase_count_30d",
+                      "purchase_count_90d", "purchase_count_180d", "purchase_count_365d",
+                      "spend_30d", "spend_90d", "spend_180d", "spend_365d"):
+            if field not in raw or pd.isna(raw.at[0, field]):
+                raw[field] = 0
+    return raw
 
 
 def load_new_data(config: dict, input_json: str = None) -> pd.DataFrame:
@@ -49,6 +75,8 @@ def load_new_data(config: dict, input_json: str = None) -> pd.DataFrame:
     else:
         raw = load_data(config["data"]["new_path"])
 
+    if input_json is not None:
+        raw = _validate_purchase(raw, config)
     df = clean_dataset(raw, config["diagnostics"])
     if len(df) != len(raw):
         raise ValueError("Prediction cleaning changed the row count.")
@@ -60,8 +88,7 @@ def load_new_data(config: dict, input_json: str = None) -> pd.DataFrame:
             df[col] = np.nan
     df["purchase_date"] = pd.to_datetime(df["purchase_date"], errors="coerce")
 
-    out = build_features(df, config.get("features"), history=load_labelled_history(config),
-                         clientes=_clientes(config))
+    out = build_features(df, config.get("features"), clientes=_clientes(config))
     if len(out) != len(raw):
         raise ValueError("Feature building changed the row count.")
     return out

@@ -1,37 +1,20 @@
-# Data — Everything & Then Some
+# Purchase data
 
-Each row in `train.csv` or `test.csv` represents a **purchase occasion**, not a unique customer. The project predicts repeat purchase within 90 days and, for customers who return, their subsequent 90-day spending.
+| Input | Rows | Columns | Role |
+|---|---:|---:|---|
+| train.csv | 6,534 | 40 | Purchase occasions with return and spending outcomes |
+| test.csv | 986 | 38 | Later purchases for batch prediction |
+| clientes.csv | 1,143 | 13 | Lookup of customer_since_year and commercial_region |
+| sample_submission.csv | 986 | 2 | Required ID order and Kaggle schema |
 
-## Files
+Preserve these files. Each ID identifies one purchase. A customer can have many IDs.
+The models exclude identifiers and random_noise. Customer ID and date are lookup keys
+for the training-fold history. A classifier only sees previous mature return labels.
+The regressor only sees previous mature spend for returning purchases with observed spend.
 
-| File | Size | Purpose |
-| --- | --- | --- |
-| `train.csv` | 6,534 rows, 40 columns | Purchases with classification and regression targets. |
-| `test.csv` | 986 rows, 38 columns | Later purchases without targets; **prediction only**. |
-| `clientes.csv` | 1,143 rows, 13 columns | Optional customer information, joinable via `customer_id`; unused in the current baseline. |
-| `sample_submission.csv` | 986 rows, 2 columns | Required Kaggle columns and example predictions (not true labels). |
-
-**Identifiers and targets:** `ID` identifies a purchase row; `customer_id` can repeat. `repeat_purchase_90d` is 0/1 (another purchase within 90 days). `spend_next_90d` is future spending in EUR when observed. Neither target is ever used as a model feature.
-
-**Predictors:** Current payment amounts, discounts, costs, invoice/detail counts, categorical purchase attributes, and past-purchase recency, frequency, and spending statistics. `purchase_date` is used for temporal splits; `random_noise` is excluded from the baseline.
-
-## Data preparation
-
-- **65** incomplete training purchases are dropped → **6,469** classification rows; all **986** competition test rows are preserved.
-- Regression trains on **3,425** actual returners with known `spend_next_90d`. Missing future spend for returners is **not** imputed as zero.
-- Configured invalid negatives and categorical placeholders become missing; some historical means are reconstructed from valid past totals/counts.
-- Inside each training fold, numerical missing values receive **median** imputation and categoricals **mode** imputation; five missingness indicators retain useful information. One-hot encoding handles unseen categories.
-- The exact value `1,000,000,000` in `prior_mean_purchase_value` (16 train / 2 test rows) and `spend_365d` (15 train / 2 test rows) is a placeholder and becomes missing; the prior mean is then rebuilt from total / count where possible.
-- EDA investigated outliers; robust scaling is used. Alternative outlier treatments are still open.
-
-See `notebooks/01_eda_cleaning.ipynb` for detailed diagnostics. Do **not** overwrite the supplied CSV files.
-
-## Predictions
-
-| Generated file | Contents |
-| --- | --- |
-| `kaggle_submissions/kaggle_submission.csv` | **986 rows**, exactly `ID,repeat_purchase_90d`. **Upload to Kaggle.** |
-| `results/classification/classification_predictions.csv` | All test IDs, binary decisions, and return probabilities. |
-| `results/regression/regression_predictions.csv` | `ID,repeat_purchase_90d,spend_next_90d` for **predicted returners only**; not uploaded to Kaggle. |
-
-After training, run `python main_classification.py --predict`, followed by `python main_regression.py --predict`. See the root `README.md` for the full execution instructions.
+The pipeline removes 65 empty training rows. Classification uses 6,469 purchases.
+Of the 3,621 actual returners, 196 have unknown spend, leaving 3,425 for regression.
+All test rows remain. Notebook 01 checks arithmetic repairs and the two modelling
+notebooks measure their effects. Missing values left after repair are imputed within
+each training fold. Classification uses medians, regression uses iterative imputation
+and categoricals use the mode. See the root README for commands and outputs.

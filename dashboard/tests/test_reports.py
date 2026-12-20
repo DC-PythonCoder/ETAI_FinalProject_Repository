@@ -49,7 +49,8 @@ class RegressionReportTest(unittest.TestCase):
         self.assertAlmostEqual(r.holdout_mae, 1256.69)
         self.assertAlmostEqual(r.holdout_r2, 0.4187, places=4)
         self.assertAlmostEqual(r.floor_rmse, 2473.052)
-        self.assertAlmostEqual(r.cv_rmse, 1992.48)
+        self.assertAlmostEqual(r.cv_rmse, 1989.65)
+        self.assertAlmostEqual(r.pooled_rmse, 1992.48)
         self.assertEqual(r.model, "random_forest")
 
     def test_missing_field_names_file(self):

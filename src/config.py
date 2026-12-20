@@ -30,5 +30,5 @@ def load_config(task: str, path: str = "config.yaml") -> dict:
     # Raw input columns (as in train/test.csv), before engineered features are appended.
     prep = config["preprocessing"]
     config["raw_features"] = prep["numeric_features"] + prep["categorical_features"]
-    config["preprocessing"] = extend_preprocessing_config(prep, config.get("features"))
+    config["preprocessing"] = extend_preprocessing_config(prep, config.get("features"), task)
     return config

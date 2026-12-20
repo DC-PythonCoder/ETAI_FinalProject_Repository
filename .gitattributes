@@ -1,0 +1,3 @@
+# Internal planning records stay in version control and outside source exports.
+docs/superpowers export-ignore
+PROGRESS.md export-ignore

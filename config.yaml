@@ -41,8 +41,9 @@ common:
       - spend_365d
     sentinel_values: [1000000000]
     # Rebuild a missing prior_mean_purchase_value as prior_total_spend / prior_purchase_count
-    # (this identity holds for 98.9% of the rows where both are known).
+    # Reconciliation also checks populated averages against the same identity.
     repair_prior_mean: true
+    reconcile_history: true     # enforce arithmetic and rolling-window constraints within one row
 
   # Every step below is fitted on training rows only, inside the sklearn Pipeline.
   preprocessing:
@@ -92,7 +93,7 @@ common:
       - transport_method
     # Alternatives compared in notebooks/02 (section 5) and 03 (section 5): KNN / iterative
     # (MICE-style) imputation, target / count encoding, standard scaling, clipping and an
-    # Isolation Forest anomaly score. None improved the final models, so the simplest is kept.
+    # Isolation Forest anomaly score. See the notebook tables for development results.
     imputation:
       numeric_strategy: median      # median | mean | knn | iterative
       categorical_strategy: most_frequent
@@ -101,17 +102,16 @@ common:
       clip_quantiles: [0.01, 0.99]
 
   # Feature engineering (src/features.py), everything computable at purchase time.
-  # Ablation in notebooks/02 and 03: random forest ROC-AUC +0.006 in 5/5 folds (F1 unchanged);
-  # lowers the RMSE of every regressor (random forest 2,020 -> 1,961 EUR).
+  # The fitted history transformer uses only training-fold labels for the current task.
   features:
     engineered: [rhythm, trend, basket, calendar]   # groups defined in src/features.py
-    customer_history: true        # customer's own past return rate / spend, from outcomes already known (>= 90 days old)
+    customer_history: true        # return rate for classification, spend for regression (>=90 days old)
     clientes: true                # customer_since_year + commercial_region from clientes.csv
 
   # The target looks 90 days ahead, so a training purchase closer than 90 days to the
   # validation period already "sees" it. Every split therefore leaves a 90-day gap.
   test_set:
-    size: 0.2                     # latest 20% of purchases, never used to choose anything
+    size: 0.2                     # latest 20%, reporting only in the revised workflow
     gap_days: 90
 
 
@@ -136,9 +136,7 @@ classification:
     k: 30
 
   model:
-    # Soft-voting ensemble: the mean of three probabilities. Chosen in notebooks/02 (section 8):
-    # best chronological-CV ROC-AUC (0.789 vs 0.783 for the random forest alone, same untuned members). Members are
-    # different kinds of model (bagged trees, linear, boosted trees), so their errors differ.
+    # Average probabilities from three model families. See notebook 02.
     type: soft_voting
     members:
       - name: rf
@@ -148,16 +146,15 @@ classification:
         feature_selection: {enabled: true, method: kbest, k: 71}
       - name: lr
         type: logistic_regression
-        params: {C: 0.1, max_iter: 3000}
+        params: {C: 0.1, max_iter: 3000, solver: liblinear, random_state: 42}
         # wrapper: recursive feature elimination with the logistic regression itself, k tuned by Optuna.
-        # Best selector for this member and the only one that improves the ensemble on CV and holdout.
+        # Compare the feature count with training-fold validation only.
         feature_selection: {enabled: true, method: rfe, k: 60, step: 0.1}
-      - name: xgb                 # no selection: every selector lowered its CV ROC-AUC
+      - name: xgb                 # all features
         type: xgboost
         params: {n_estimators: 300, learning_rate: 0.03, max_depth: 3, subsample: 0.8, colsample_bytree: 0.8,
                  min_child_weight: 10, random_state: 42, n_jobs: -1}
-    # No class_weight anywhere: "balanced" pushed probabilities below the real return rate
-    # (notebook 05), and the decision threshold already handles the class balance for F1.
+    # The ensemble uses unweighted members. The threshold is chosen separately.
     # Single models used in the comparisons (type + params):
     # logistic_regression:    {max_iter: 2000}
     # naive_bayes:            {}
@@ -259,9 +256,7 @@ regression:
     # produced by `python main_classification.py --predict`
     classification_predictions: results/classification/classification_predictions.csv
 
-  # Regression only: MICE-style iterative imputation lowered the random forest's RMSE in 4 of 5
-  # folds (1,961 -> 1,939 EUR; corrected t-test p = 0.13) and on the holdout (2,511 -> 2,492 EUR).
-  # Small but consistent, so it is used here; classification keeps the median (notebook 02, section 5).
+  # Regression uses iterative imputation. See notebook 03 for the comparison.
   preprocessing:
     imputation:
       numeric_strategy: iterative
@@ -274,19 +269,18 @@ regression:
     selection_metric: neg_root_mean_squared_error
     n_jobs: 1
 
-  # Filter: F-test, k tuned by Optuna. The other selectors (notebook 03, section 5) were not better:
-  # RFE had a lower CV RMSE (1,909 vs 1,938 EUR) but only in 3/5 folds (p = 0.61) and not on the holdout.
+  # Development CV compares the same forest with filters, RFE and all inputs.
   feature_selection:
     enabled: true
-    method: kbest
-    k: 30
+    method: rfe
+    k: 55
+    step: 0.1
 
   model:
     type: random_forest           # ridge | decision_tree | random_forest | extra_trees
                                   # | gradient_boosting | hist_gradient_boosting | xgboost
-    params: {n_estimators: 300, min_samples_leaf: 10, random_state: 42, n_jobs: -1}
-    # log1p target was tested and rejected: it predicts a median-like value and
-    # underestimates the mean spend (random forest RMSE 2,312 vs 1,961 EUR).
+    params: {n_estimators: 300, min_samples_leaf: 10, max_depth: 30, max_features: 1.0, random_state: 42, n_jobs: -1}
+    # Fit directly in euros to avoid the bias of simple log retransformation.
     log_target: false
 
   tuning:

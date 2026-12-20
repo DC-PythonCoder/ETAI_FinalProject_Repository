@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 import joblib
+import sklearn
 import optuna
 import pandas as pd
 from sklearn.base import clone
@@ -26,14 +27,14 @@ from src.evaluate import (
 )
 from src.features import split_features_target
 from src.model import build_pipeline, selected_feature_names
-from src.results import save_run, save_scores, scoreboard
+from src.results import fit_diagnostics, load_artifact, save_run, save_scores, scoreboard
 from src.tuning import nested_cross_validate, tune_pipeline, tuning_report
 from src.validation import build_cv, chronological_holdout, cv_label
 
 
 def predict_saved(config: dict) -> None:
     """Predict every purchase in test.csv with the saved classifier and write two CSV files."""
-    artifact = joblib.load(config["output"]["model_path"])
+    artifact = load_artifact(config)
     df = load_new_data(config)
     X_new, _, _ = split_features_target(df, config["data"], config["preprocessing"])
 
@@ -119,7 +120,9 @@ def train(config: dict) -> None:
             raise ValueError(f"tuning is enabled but config.yaml has no tuning.search_spaces for "
                              f"'{model_type}'. Add one, or set tuning.enabled: false.")
         search_space = dict(search_spaces[model_type])
-        if not fs_cfg.get("enabled", False):
+        if fs_cfg.get("method") == "rfe" and "select__k" in search_space:
+            search_space["select__n_features_to_select"] = search_space.pop("select__k")
+        if not fs_cfg.get("enabled", False) or fs_cfg.get("method", "kbest") not in ("kbest", "rfe"):
             search_space = {k: v for k, v in search_space.items() if not k.startswith("select__")}
 
         n_trials, tuning_seed = tuning_cfg["n_trials"], tuning_cfg["random_state"]
@@ -225,7 +228,7 @@ def train(config: dict) -> None:
     final_model = clone(pipeline).fit(X, y)
     model_path = Path(config["output"]["model_path"])
     model_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"pipeline": final_model, "threshold": final_threshold}, model_path)
+    joblib.dump({"sklearn_version": sklearn.__version__, "run": run, "pipeline": final_model, "threshold": final_threshold}, model_path)
     report += f"\nFinal classifier fitted on all {len(X)} valid labelled purchases.\n"
     print(f"Saved classifier: {model_path}")
 
@@ -243,7 +246,8 @@ def main():
     if args.predict:
         predict_saved(config)
     else:
-        train(config)
+        with fit_diagnostics():
+            train(config)
 
 
 if __name__ == "__main__":

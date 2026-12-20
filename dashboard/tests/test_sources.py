@@ -3,6 +3,7 @@ from pathlib import Path
 
 from dashboard.sources import (
     ReportError,
+    check_notebook_runs,
     dataset_facts,
     latest_report,
     load_all,
@@ -15,6 +16,10 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 class NotebookPngTest(unittest.TestCase):
+    def test_outdated_notebook(self):
+        with self.assertRaisesRegex(ReportError, "Refresh"):
+            check_notebook_runs(FIX / "tiny.ipynb", "20260101", "20260102")
+
     def test_notebook_png(self):
         self.assertTrue(notebook_png(FIX / "tiny.ipynb", 0).startswith(b"\x89PNG"))
 
@@ -43,7 +48,7 @@ class LoadAllTest(unittest.TestCase):
         d = load_all(REPO)
         newest = latest_report(REPO / "results" / "classification").stem.removeprefix("run_")
         self.assertEqual(d.clf.run, newest)
-        self.assertEqual(set(d.images), {"shap_classifier", "shap_customer", "calibration"})
+        self.assertEqual(set(d.images), {"shap_classifier", "shap_customer", "shap_regression", "shap_spend_customer", "calibration"})
         self.assertTrue(all(v.startswith(b"\x89PNG") for v in d.images.values()))
         self.assertEqual(sum(d.segments.values()), 986)
         self.assertEqual(len(d.classifiers), 9)

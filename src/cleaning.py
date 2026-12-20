@@ -67,7 +67,45 @@ def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
         calculated = (total / count.where(valid)).where(valid)
         out["prior_mean_purchase_value"] = out["prior_mean_purchase_value"].fillna(calculated)
 
+    if diagnostics_config.get("reconcile_history", False):
+        reconcile_history(out)
     return out
+
+
+def reconcile_history(df: pd.DataFrame) -> None:
+    """Repair only within a purchase. Leave ambiguous values for the fold's imputer."""
+    required = ("prior_purchase_count", "prior_total_spend")
+    if not set(required).issubset(df):
+        return
+    n, total = (df[c] for c in required)
+    valid = n.gt(0) & total.ge(0)
+    mean = total.div(n.where(valid))
+    if "prior_mean_purchase_value" in df:
+        recorded = df["prior_mean_purchase_value"]
+        inconsistent = recorded.sub(mean).abs().gt(0.010001)
+        df["prior_mean_purchase_value"] = recorded.mask(inconsistent, mean)
+    if "prior_max_purchase_value" in df:
+        maximum = df["prior_max_purchase_value"]
+        invalid = valid & (maximum.gt(total + .01) | maximum.lt(mean - .01))
+        df["prior_max_purchase_value"] = maximum.mask(invalid).mask(n.eq(1) & valid, total)
+
+    # The n-1 previous gaps sum to tenure minus the most recent gap.
+    if {"customer_tenure_days", "prior_mean_gap_days", "days_since_previous_purchase"} <= set(df):
+        tenure = df["customer_tenure_days"]
+        gap = df["prior_mean_gap_days"]
+        recency = df["days_since_previous_purchase"]
+        inferred = (tenure - gap * (n - 1)).where(n.gt(1)).where(n.ne(1), tenure)
+        recency = recency.fillna(inferred.where(inferred.ge(1)).round())
+        df["days_since_previous_purchase"] = recency
+        inferred_gap = (tenure - recency).div((n - 1).where(n.gt(1)))
+        df["prior_mean_gap_days"] = gap.fillna(inferred_gap.where(inferred_gap.ge(1)))
+
+    if {"spend_365d", "spend_180d", "purchase_count_365d", "purchase_count_180d"} <= set(df):
+        spend, lower = df["spend_365d"], df["spend_180d"]
+        count = df["purchase_count_365d"]
+        spend = spend.mask(spend.gt(total + .01) | spend.lt(lower - .01))
+        spend = spend.mask(count.eq(df["purchase_count_180d"]) & lower.notna(), lower)
+        df["spend_365d"] = spend.mask(count.eq(n) & total.ge(0), total)
 
 
 def drop_invalid_training_rows(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:

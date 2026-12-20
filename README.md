@@ -1,164 +1,220 @@
-# ETAI 2026/27 — Everything & Then Some
+# ETAI 2026/27 · Everything & Then Some
 
-For every new purchase we predict **(1) whether the customer buys again within 90 days** (classification, Kaggle metric F1) and **(2) how much they will spend in those 90 days** (regression, only for customers predicted to return).
+## Introduction
 
-## Repository structure
+Everything & Then Some is a wholesaler whose customers buy at different intervals. At each purchase, the commercial team wants to know **whether the customer will buy again within 90 days** and **how much they will spend over those 90 days**. These forecasts help prioritise retention and win-back campaigns.
 
-```text
-config.yaml                 every setting that can change without editing code (common + classification + regression)
-main_classification.py      train the classifier | --predict: test predictions + Kaggle submission
-main_regression.py          train the regressor  | --predict: spend for predicted returners
-predict_client.py           client interface: one purchase (JSON) -> probability, decision, expected spend
-purchase.json               example purchase for the client interface
-src/
-  config.py                 loads config.yaml (common section merged with the task section)
-  data.py                   loading train/test/one-purchase data
-  cleaning.py               deterministic cleaning (placeholders, invalid values, 1e9 sentinels, duplicates)
-  features.py               feature engineering (rhythm, trend, basket, calendar, customer history, clientes) + feature matrix
-  preprocessing.py          fitted preprocessing: imputation (median/KNN/iterative), outlier treatment (clipping, Isolation Forest score), encoding, scaling
-  validation.py             chronological holdout and forward-chaining CV with a 90-day gap
-  selection.py              feature selectors: ANOVA / mutual-information filter, correlation filter, model-based (RF, L1), RFE, voting
-  model.py                  model zoo and Pipeline: prep -> select -> model; soft-voting ensemble of such pipelines
-  tuning.py                 Optuna tuning + nested CV
-  evaluate.py               metrics, F1-optimal threshold, reports, corrected paired t-test
-  results.py                run reports and scoreboards in results/
-  experiments.py            helpers for the comparison notebooks (not used by the terminal pipeline)
-  explain.py                SHAP and LIME helpers
-notebooks/
-  01_eda_cleaning.ipynb             data exploration, cleaning decisions, which clientes.csv columns are usable
-  02_classification_experiments.ipynb  metric, validation scheme, 9 algorithms, feature engineering, selection, tuning, threshold
-  03_regression_experiments.ipynb      target, log vs raw target, 7 algorithms, features, tuning, combining with the classifier
-  04_explainability.ipynb           SHAP (global + individual) and LIME for both models
-  05_open_ended.ipynb               calibration, stability over time, spend uncertainty ranges, customer action list
-data/                       train.csv, test.csv, clientes.csv, sample_submission.csv (never modified)
-results/                    saved models, predictions, run reports, scoreboards (runs.csv)
-kaggle_submissions/         kaggle_submission.csv = latest pipeline output (the file to upload); dated copies = every file sent to Kaggle, with its public score
-dashboard/                  defence dashboard: build_dashboard.py writes index.html (one interactive page); data/ = numbers copied from the notebooks
-```
+Each row represents one purchase. After cleaning, 6,469 purchases train the classifier and 3,425 purchases with a return and known spend train the regressor.
 
-Notebooks only analyse and explain; all reusable logic lives in `src/`, and the final results are produced from the terminal. Run the notebooks after training (notebooks 02–05 read the saved models and scoreboards); start Jupyter from the repository root with `jupyter notebook`.
+The classifier averages return probabilities from random forest, logistic regression and XGBoost. A second random forest estimates spend in euros conditional on returning. Batch predictions include spend only for predicted returners.
 
-## Current results
+## Run Pipeline
 
-| | Validation (chronological CV, 90-day gap) | Internal holdout (latest 20% of purchases) |
-|---|---|---|
-| Classification, soft-voting ensemble (random forest + logistic regression + XGBoost) | F1 0.743, ROC-AUC 0.792, average precision 0.843 ("everyone returns": F1 0.712) | F1 (returns) 0.77 with the development-only threshold 0.48; deployment threshold 0.46 |
-| Regression, random forest (iterative imputation), actual returners | RMSE 1,980 EUR, MAE 1,260 EUR (mean-prediction floor: RMSE 2,473) | RMSE 2,489 EUR, MAE 1,257 EUR, R² 0.42 |
+Run commands from the repository root. To view the existing dashboard, open [dashboard/index.html](dashboard/index.html) locally in a browser. It works offline.
 
-## Setup (once per computer)
+### 1. Set up Python
 
-Run from the repository root.
+Use Python 3.14 (tested on Windows with 64-bit Python 3.14.3). Create `venv` once and activate it in each new terminal.
 
-**macOS / Linux**
-
-```bash
-python3 -m venv venv
-source venv/bin/activate
-python -m pip install -r requirements.txt
-```
-
-**Windows (PowerShell)**
+**Windows PowerShell**
 
 ```powershell
 python -m venv venv
 .\venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
 ```
 
-If PowerShell blocks activation, run `Set-ExecutionPolicy -Scope Process Bypass` and activate again. In Command Prompt use `venv\Scripts\activate.bat`.
+If activation is blocked, use `.\venv\Scripts\python.exe` in place of `python` below.
 
-## How to run
-
-The commands are the same on macOS and Windows. Run them in this order; prediction commands load the saved models and never retrain.
+**macOS**
 
 ```bash
-python main_classification.py              # 1. train + evaluate + save results/classification/classifier.joblib
-python main_classification.py --predict    # 2. kaggle_submissions/kaggle_submission.csv (986 rows: ID, repeat_purchase_90d)
-python main_regression.py                  # 3. train + evaluate + save results/regression/regressor.joblib
-python main_regression.py --predict        # 4. results/regression/regression_predictions.csv (ID, repeat_purchase_90d, spend_next_90d)
-python predict_client.py --input-json purchase.json   # 5. one new purchase
+python3.14 -m venv venv
+source venv/bin/activate
 ```
 
-Step 3 does not need the classifier (the regressor is trained on actual returners). Step 4 needs the output of step 2. Step 5 needs both saved models.
+If XGBoost cannot find `libomp.dylib`, run `brew install libomp`.
 
-The client interface prints:
+**Install dependencies on either platform**
 
-```json
-{
-  "repeat_probability": 0.9478,
-  "decision_threshold": 0.43,
-  "repeat_purchase_90d": 1,
-  "spend_if_returns_eur": 2211.47,
-  "predicted_spend_next_90d_eur": 2211.47,
-  "expected_spend_next_90d_eur": 2095.96
-}
+```bash
+python -m pip install -r requirements.txt
+python -m pip check
 ```
 
-`predicted_spend_next_90d_eur` is 0 when the decision is 0, so both answers agree; `expected_spend_next_90d_eur` = probability × spend if returns, useful to rank customers by value.
+### 2. Train and predict
 
-For a new customer, history fields that do not exist yet can be left out of the JSON; the fitted imputers fill them. Future outcomes must never be supplied.
+Run these commands in order. Training includes nested cross-validation and 30 Optuna trials per search. Allow several minutes per model. The `--predict` commands load saved models without retraining.
 
-To use another configuration file: `--config path/to/config.yaml` (all three scripts).
+```bash
+python main_classification.py             # Train and save the classifier
+python main_classification.py --predict   # Score test.csv and write the Kaggle CSV
+python main_regression.py                 # Train on actual returners with known spend
+python main_regression.py --predict       # Score customers flagged by the classifier
+```
 
-## Defence dashboard
+The upload candidate is [kaggle_submissions/kaggle_submission.csv](kaggle_submissions/kaggle_submission.csv). Both prediction commands overwrite current outputs. For experiments, copy `config.yaml`, choose separate output paths and pass `--config path/to/config.yaml` to each script. Point regression at the matching classification CSV.
 
-A one-page, interactive presentation for the defence (problem, cleaning, validation, classifier, regressor, SHAP, open-ended extension, test-purchase explorer, Kaggle) in one offline HTML file.
+### 3. Test one purchase
 
-**How to launch**
+With both models saved, run either example.
 
-1. Open `dashboard/index.html` in any browser: double-click it, or from the repository root run
-   ```bash
-   start dashboard\index.html      # Windows
-   open dashboard/index.html       # macOS
-   xdg-open dashboard/index.html   # Linux
-   ```
-   The file is committed and self-contained, so no internet, server or Python is needed to view it.
-2. Only after retraining (steps 1-4 above), rebuild it with the project venv active:
-   ```bash
-   python dashboard/build_dashboard.py   # rewrites dashboard/index.html
-   ```
+```bash
+python predict_client.py --input-json purchase.json       # Existing customer
+python predict_client.py --input-json purchase_new.json   # First purchase
+```
 
-Scroll, or jump with the menu at the top; hover any bar, point or cell for its exact value; click a legend entry to hide/show a series and a Kaggle point to see that submission. The explorer lists all 986 test purchases with segment filters, search and sortable columns. Sections 4, 5, 7 and 8 read the latest run reports and results in `results/`; the experiment comparisons come from `dashboard/data/` (copied from notebooks 02 and 03) and the SHAP and calibration plots from the saved outputs of notebooks 04 and 05. Tests: `python -m unittest discover -s dashboard/tests -t .`
+For your own JSON, supply `purchase_date`, numeric `Total a Pagar` and available fields from `data/test.csv`. Include `customer_id` to link history. Set `prior_purchase_count` to 0 for a first purchase. Omit future outcomes.
 
-## Model assessment
+The client prints the return probability, threshold, decision, spend if the customer returns, spend after applying the decision (zero for a negative decision) and probability-weighted expected spend.
 
-- **Cleaning** (`src/cleaning.py`, decisions in `notebooks/01_eda_cleaning.ipynb`): 65 empty training rows removed (6,469 remain); categorical placeholders, negative elapsed times/amounts and the `1,000,000,000` sentinel (31 train / 4 test rows) become missing; a missing `prior_mean_purchase_value` is rebuilt as `prior_total_spend / prior_purchase_count`. Test rows are never dropped.
-- **Time-aware validation** (`src/validation.py`): both targets look 90 days ahead, so a random split lets the model train on purchases whose labels depend on the validation period. We use the latest 20% of purchases as a locked internal holdout and forward-chaining CV on the rest, each with a **90-day gap** between training and validation rows. `cv.scheme: stratified` is kept only to show how optimistic shuffled CV is.
-- **Features** (`src/features.py`, switched on in `config.yaml` → `features`): the original columns plus customer rhythm, spend trend, basket, calendar, the customer's own past outcomes (only those already known 90 days before the purchase) and two columns of `clientes.csv`. Each test row uses only itself, the training data and `clientes.csv`.
-- **Classification** (notebook 02): F1 as selection metric (Kaggle metric), ROC-AUC and average precision to compare ranking, always against the "everyone returns" floor; 9 single algorithms compared, final model a soft-voting ensemble of random forest, logistic regression and XGBoost (best chronological-CV ROC-AUC); recency weighting tested and rejected; Optuna tuning of all three members with nested CV. Decision threshold: F1-optimal on out-of-fold probabilities of the final hyperparameters; for the internal holdout report it is chosen on development rows only, for the saved model on a chronological CV over all labelled rows (the return rate rises in recent years, so the latest period must count).
-- **Regression** (notebook 03): trained on returners with known spend only (3,425 rows), raw target (a `log1p` target was tested and underestimates the mean); random forest chosen among 7 algorithms; RMSE, MAE and R² on actual returners; applied only to predicted returners, so both outputs are coherent.
-- **Preprocessing** (notebooks 02 and 03, section 5): imputation (median / KNN / iterative MICE-style), encoding (one-hot / target / count), scaling and outlier treatment (none / clipping / Isolation Forest anomaly score) compared one at a time. Classification keeps median + one-hot + robust scaling, no outlier treatment (nothing improved the ensemble); regression uses iterative imputation (lower RMSE in 4/5 folds and on the holdout). Rows are never removed as outliers: every test purchase needs a prediction.
-- **Feature selection** (notebook 02, section 6; `src/selection.py`): filter (ANOVA, mutual information, correlation), embedded (random-forest importance, L1), wrapper (RFE) and voting selectors compared with a noise test, per-member CV and fold-to-fold stability. Each ensemble member has its own selector: random forest ANOVA filter (k tuned), logistic regression RFE (k tuned), XGBoost none. Regression keeps the F-test filter (notebook 03).
-- Imputation, outlier treatment, encoding, scaling and feature selection are fitted inside each training fold. Setting `tuning.enabled: true` runs Optuna, estimated honestly with nested CV.
+### 4. Refresh the analysis and dashboard
 
-## History of Kaggle submissions
+Run `python -m notebook`. Select the project environment, run all cells in notebooks **01–05 in order** and save each notebook with its outputs. Notebooks 02–03 export comparison tables. Notebooks 04–05 provide plots and customer segments.
 
-Submissions 1–9 were chosen with the earlier shuffled stratified CV (before the 90-day gap and the sentinel cleaning). The files of the three best are in `kaggle_submissions/`.
+In a second activated terminal, rebuild and test the project.
 
-1 - 0.79342 f1 score - 24/11 18:50h - Tuned XGBoost Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
-2 - 0.78239 f1 score - 09/12 8:50h - Tuned Logistic Regression Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
-3 - 0.68902 f1 score - 09/12 9:10h - Tuned Naive Bayes Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
-4 - 0.75500 f1 score - 09/12 9:10h - Tuned Decision Tree Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true 
-5 - BEST 0.79411 f1 score - 09/12 9:40h - Tuned Random Forest Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true | params {n_estimators: 200, random_state: 42, n_jobs: -1, class_weight: balanced} | search_space: random_forest:
-      model__max_depth: {type: int, low: 2, high: 30}
-      model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
-      model__max_features: {type: categorical, choices: ["sqrt", 0.5, 1.0]}
-      select__k: {type: int, low: 15, high: 80}
-6 - 0.78260 f1 score - 09/12 9:50h - Tuned Oblique Random Forest Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true 
-7 - 0.78422 f1 score - 09/12 11:40h - Tuned adaboost Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true 
-8 - 0.78604 f1 score - 09/12 12:15h - Tuned hist gradient boosting Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true
-9 - 0.79396 f1 score - 09/12 12:30h - Tuned gradient boosting Classification Output with feature selection enabled - 30 k | numeric_strategy: median |categorical_strategy: most_frequent | encoder: "onehot" | scaler: "robust" | diagnostics: repair_prior_mean: true 
+```bash
+python dashboard/build_dashboard.py
+python -m unittest discover
+```
 
-So far Tuned Random Forest (0.79411) is the best one followed closely by Gradient Boosting (0.79396) and then by XGBoost (0.79342). Now we will improve some parts of the pipeline and then check each model again afterwards.
+Open `dashboard/index.html`. The build checks that plots and predictions match the latest runs.
 
-After the cleaning, time-aware validation and feature changes (14/12):
+## Current Results
 
-| # | Date | File in `kaggle_submissions/` | Public F1 |
-|---|---|---|---|
-| 10 | 14/12 | `2026-12-14_baseline_all_ones_0.76409.csv` (everyone returns) | 0.76409 |
-| 11 | 14/12 | `2026-12-14_rf_features_thr0.47_0.78048.csv` (RF, class_weight balanced, threshold from nested-CV probabilities) | 0.78048 |
-| 12 | 14/12 | `2026-12-14_rf_no_classweight_thr0.43_0.79807.csv` (RF, no class_weight, deployment threshold 0.43) | **0.79807** |
-| 13 | 14/12 | `2026-12-14_ensemble_rf_lr_xgb_thr0.44_0.79197.csv` (ensemble RF + LogReg + XGB, threshold 0.44) | 0.79197 |
-| 14 | 16/12 | `2026-12-16_ensemble_rfe_lr_thr0.46_0.80303.csv` (ensemble, per-member feature selection: RF ANOVA, LogReg RFE; threshold 0.46) | **0.80303** (best) |
+**20 December 2026** · Five chronological folds with a 90-day gap. The latest 20% of purchases were examined in earlier experiments, so treat that period as a retrospective check.
 
-The public leaderboard uses about 30% of test.csv (~296 rows), so differences below ~0.02 are within noise. Scores of 0.95+ on the leaderboard are only reachable by using other test rows of the same customer, which the project rules forbid.
+| Task | Nested validation, fold means | Latest period |
+|---|---|---|
+| Repeat purchase | F1 0.744, ROC-AUC 0.791 | F1 0.778 at threshold 0.45 |
+| Spend on actual returners | RMSE €1,897, MAE €1,226 | RMSE €2,512, MAE €1,257, R² 0.408 |
+
+Compared with the original rerun, mean validation RMSE fell from €1,990 to €1,897 while latest-period RMSE rose from €2,489 to €2,512.
+
+The best recorded Kaggle submission is **0.80303 public F1**.
+
+## Project Structure
+
+<details>
+<summary>File guide · expand to see all folders and files</summary>
+
+Repeated reports and submissions are grouped by filename pattern. Each `__init__.py` marks a Python package.
+
+```text
+README.md                          Project guide and results
+PROGRESS.md                        Delivery status and remaining work
+config.yaml                        Shared settings, models, search spaces and paths
+requirements.txt                   Pinned Python dependencies
+main_classification.py             Classifier training and batch prediction
+main_regression.py                 Spend training and batch prediction
+predict_client.py                  Single-purchase JSON interface
+purchase.json                      Existing-customer example
+purchase_new.json                  First-purchase example
+.gitignore                         Local files excluded from Git
+.gitattributes                     Source archive exclusions
+projectinstructions.pdf            Assignment and marking criteria (local only)
+
+data/
+  README.md                        Data dictionary and preparation notes
+  train.csv                        6,534 labelled purchase occasions
+  test.csv                         986 later purchases to score
+  clientes.csv                     Customer attributes joined by customer_id
+  sample_submission.csv            Required Kaggle columns and ID order
+
+src/
+  __init__.py
+  config.py                        Merge shared and task settings
+  data.py                          Load CSVs and validate client input
+  cleaning.py                      Repair invalid values and remove training duplicates
+  features.py                      Build purchase features and fold-specific history
+  preprocessing.py                 Impute, encode, scale and handle outliers
+  selection.py                     Filter, embedded, recursive and voting selectors
+  model.py                         Build estimators, pipelines and ensembles
+  validation.py                    Chronological splits and 90-day gaps
+  tuning.py                        Optuna search and nested validation
+  evaluate.py                      Metrics, thresholds and paired comparisons
+  experiments.py                   Compare models, features and selector stability
+  explain.py                       SHAP and LIME explanations
+  results.py                       Save reports, track scores and load models
+
+notebooks/
+  01_eda_cleaning.ipynb            Explore data and audit repairs
+  02_classification_experiments.ipynb  Compare nine classifiers and ensembles
+  03_regression_experiments.ipynb  Compare seven regressors and spend strategies
+  04_explainability.ipynb          Explain both models globally and individually
+  05_open_ended.ipynb              Calibration, stability, spend intervals and segments
+
+results/
+  classification/
+    classifier.joblib              Fitted ensemble and deployment threshold
+    classification_predictions.csv  Decisions and probabilities for every test ID
+    runs.csv                       Classification scores and parameters
+    run_*.txt                      Dated classification reports
+  regression/
+    regressor.joblib               Fitted spend model
+    regression_predictions.csv     Spend forecasts for predicted returners
+    runs.csv                       Regression scores and parameters
+    run_*.txt                      Dated regression reports
+  previous_protocol/
+    classification.txt             Original classifier rerun
+    regression.txt                 Original regressor rerun
+  open_ended/customer_segments.csv Purchase-level priorities and expected spend
+
+kaggle_submissions/
+  kaggle_submission.csv            Current pipeline output
+  2026-*.csv                       Archived baseline, single-model and ensemble entries
+
+dashboard/
+  __init__.py
+  build_dashboard.py               Generate the offline dashboard
+  sources.py                       Read reports, tables and plots, check consistency
+  charts.py                        Draw interactive SVG charts
+  screens.py                       Assemble the nine dashboard sections
+  page.py                          Render HTML, styles and browser interactions
+  index.html                       Ready-to-open dashboard
+  data/
+    classifiers.csv                Classifier comparisons
+    regressors.csv                 Raw versus log-target comparisons
+    validation_schemes.csv         Shuffled versus chronological scores
+    kaggle_history.csv             Submission history and public F1
+  tests/
+    __init__.py
+    test_charts.py                 Check chart output and tooltips
+    test_page.py                   Check layout, interactions and offline build
+    test_reports.py                Check report parsing and model identity
+    test_sources.py                Check data and notebook inputs
+    fixtures/
+      classification_run.txt       Sample classifier report
+      regression_run.txt           Sample regressor report
+      tiny.ipynb                   Minimal notebook for image extraction tests
+
+tests/
+  __init__.py
+  test_pipeline.py                 History isolation, cleaning, training and prediction
+
+docs/superpowers/
+  specs/2026-12-19-defence-dashboard-design.md  Dashboard design
+  plans/2026-12-19-defence-dashboard.md         Initial build plan
+  plans/2026-12-19-dashboard-one-page.md        Interactive redesign plan
+```
+
+</details>
+
+## Pipeline Construction History
+
+| 2026 | Milestone |
+|---|---|
+| 16–17 Nov | Adapted the classroom pipeline to purchase data, completed initial exploration and built the classification workflow. |
+| 24–28 Nov | Added regression, batch predictions, a JSON client and setup documentation. The first XGBoost submission scored 0.79342. |
+| 9–13 Dec | Compared nine classifiers, archived reports and tracked submissions. Random forest led the first round at 0.79411. |
+| 14–15 Dec | Unified configuration, cleaned placeholder values and replaced shuffled validation with chronological folds. Added purchase history, customer attributes, nested tuning, preprocessing comparisons, explanations and commercial analysis. |
+| 16 Dec | Compared selectors against noise and across folds. Combined an ANOVA-filtered forest, logistic regression with recursive elimination and XGBoost using all inputs. This submission scored 0.80303. |
+| 19 Dec | Built the offline dashboard, then added interactive charts, submission details and a searchable purchase explorer. |
+| 20 Dec | Reran the original pipeline, pinned dependencies and repaired inconsistent historical amounts and timing. Restricted history to each fold’s training rows and outcomes known at purchase time. Excluded spend outcomes from classification and separated evaluation and deployment thresholds. |
+| 20 Dec | Compared forest blends and selected Ridge-based recursive elimination for spend. Refreshed all notebooks, verified SHAP values, added dashboard consistency checks and passed 51 tests. A clean Windows rerun reproduced the Kaggle and regression CSVs byte for byte. |
+
+### Final steps · Planned
+
+1. **Compare** all major classifiers and regressors once more on the same chronological folds. Select the final models and freeze their configuration.
+2. **Review** the complete workflow from a clean checkout. Refresh predictions, notebooks and dashboard, run tests.
+3. **Deliver** the matching Kaggle submission, GitHub link and `GroupXX_ETAI_2627.zip` by **22 December 2026 at 18:00**.

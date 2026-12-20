@@ -1,4 +1,4 @@
-"""The 8 defence screens, built from DashboardData."""
+"""The 9 defence sections, built from DashboardData."""
 from __future__ import annotations
 
 import base64
@@ -74,7 +74,7 @@ def _cleaning_list() -> str:
     items = [
         "Placeholder text such as “?”, “-”, “n/a” → missing",
         "Negative elapsed times and amounts → missing",
-        "Missing average purchase value rebuilt as total spend ÷ number of purchases (the identity holds for 98.9% of rows)",
+        "Missing average purchase value rebuilt using total spend ÷ count. Inconsistent means, maxima and 365-day totals checked against the same purchase.",
         "Imputation, encoding and scaling fitted inside each training fold only",
         "Test rows are never dropped: every test purchase gets a prediction",
     ]
@@ -121,7 +121,7 @@ def build_screens(d: DashboardData) -> list[Screen]:
     clf, reg, f = d.clf, d.reg, d.facts
     val = d.validation
     xgb = val[val.model == "xgboost"].iloc[0]
-    optimism = xgb.optimism
+    optimism = xgb.stratified - xgb.chronological
     regs = d.regressors[d.regressors.model != "ridge"]
     ridge = d.regressors[d.regressors.model == "ridge"].iloc[0]
     segs = sorted(d.segments.items(), key=lambda kv: -kv[1])
@@ -146,17 +146,17 @@ def build_screens(d: DashboardData) -> list[Screen]:
             [_cleaning_list()],
         ),
         Screen(
-            "validation", "Honest validation", "Shuffled CV made boosting look better than it is",
-            [BigNumber(f"+{optimism:.3f}", "XGBoost ROC-AUC gained just by shuffling"),
+            "validation", "Honest validation", "Compare validation schemes on the same features",
+            [BigNumber(f"{optimism:+.3f}", "XGBoost ROC-AUC change under shuffling"),
              BigNumber("90-day", "gap between training and validation purchases")],
             [paired_bar_chart(_names(val.model), list(val.chronological), list(val.stratified),
-                              a_name="time-ordered (honest)", b_name="shuffled",
+                              a_name="time-ordered", b_name="shuffled",
                               title="ROC-AUC by validation scheme")],
             note="Both targets look 90 days ahead, so a shuffled split trains on purchases whose labels depend on the validation period.",
         ),
         Screen(
             "classifier", "Will they come back?",
-            "The ensemble beats “everyone returns”, but modestly",
+            "How the ensemble compares with predicting every customer returns",
             [BigNumber(f"{clf.f1:.3f}", f"F1 (nested CV) vs {clf.floor_f1:.3f} for “everyone returns”"),
              BigNumber(f"{clf.roc_auc:.3f}", "ROC-AUC"),
              BigNumber(f"{clf.deploy_threshold:.2f}", "decision threshold")],
@@ -168,30 +168,36 @@ def build_screens(d: DashboardData) -> list[Screen]:
             note="Single algorithms with default settings; the final model is a soft-voting ensemble of random forest, logistic regression and XGBoost.",
         ),
         Screen(
-            "regression", "How much will they spend?", "Spend is skewed; a raw-target random forest wins",
-            [BigNumber(f"{reg.cv_rmse:,.0f} €", "RMSE, out-of-fold (time-ordered CV)"),
+            "regression", "How much will they spend?", "Forecasting spend for returning customers",
+            [BigNumber(f"{reg.cv_rmse:,.0f} €", "mean fold RMSE, nested CV"),
              BigNumber(f"{reg.floor_rmse:,.0f} €", "RMSE of predicting the mean, same folds"),
+             BigNumber(f"{reg.holdout_rmse:,.0f} €", "holdout RMSE"),
+             BigNumber(f"{reg.holdout_mae:,.0f} €", "holdout MAE"),
              BigNumber(f"{reg.holdout_r2:.2f}", "R² on the holdout (latest 20%)")],
             [paired_bar_chart(_names(regs.model), list(regs.rmse_raw), list(regs.rmse_log),
                               a_name="raw target", b_name="log1p target",
                               title="RMSE (EUR), time-ordered CV", fmt=",.0f")],
-            note=f"Ridge with a log target: RMSE {ridge.rmse_log:,.0f} € (off the chart). Lower is better.",
+            note=f"Pooled out-of-fold RMSE is {reg.pooled_rmse:,.0f} €. The chart compares untuned models. "
+                 f"Log-target Ridge scored {ridge.rmse_log:,.0f} €. Lower is better.",
         ),
         Screen(
             "explain", "What drives the predictions",
-            "SHAP: which inputs push the probability of returning up or down",
+            "SHAP contributions to return probability and conditional spend",
             [],
             [img_tag(d.images["shap_classifier"], "SHAP summary of the classifier"),
-             img_tag(d.images["shap_customer"], "SHAP explanation of one customer")],
+             img_tag(d.images["shap_regression"], "SHAP summary of conditional spend"),
+             img_tag(d.images["shap_customer"], "Return probability for the highest expected spend purchase"),
+             img_tag(d.images["shap_spend_customer"], "Conditional spend for the same purchase")],
+            note="The first two plots show global drivers. The next two explain one purchase in probability and euros.",
         ),
         Screen(
-            "beyond", "Beyond the brief", "Probabilities are usable for ranking customers",
+            "beyond", "Beyond the brief", "Which purchases merit a follow-up?",
             [BigNumber(f"{d.segments.get('retain', 0)}", "test purchases to retain"),
              BigNumber(f"{d.segments.get('win back', 0)}", "test purchases to win back")],
             [img_tag(d.images["calibration"], "Calibration of the predicted probabilities"),
              bar_chart([s for s, _ in segs], [n for _, n in segs], title="Test purchases by segment",
                        fmt="d")],
-            note="Segments combine P(return) with the predicted spend (notebook 05).",
+            note="Segments combine P(return) with a development-based spend cutoff. Repeated purchases can belong to the same customer.",
         ),
         Screen(
             "explore", "Explore the test purchases",
@@ -207,13 +213,13 @@ def build_screens(d: DashboardData) -> list[Screen]:
             f"From {baseline.score:.3f} (“everyone returns”) to {best.score:.3f}",
             [BigNumber(f"{best.score:.3f}", "best public F1"),
              BigNumber(f"{len(k)}", "submissions"),
-             BigNumber("±0.02", "leaderboard noise (~296 public rows)")],
+             BigNumber(f"{best.score - baseline.score:+.3f}", "F1 above the constant baseline")],
             [score_line_chart(list(k.n), list(k.score), title="Public F1 per submission",
-                              highlight_x=int(best.n), band=0.02, divider_after=9,
+                              highlight_x=int(best.n), band=0, divider_after=9,
                               divider_label="time-ordered validation",
                               details=[f"#{r.n} · {r.date} · {r.label} · {r.score:.5f}"
                                        for r in k.itertuples(index=False)])
              + '<p class="kaggle-detail">Click a point to see that submission.</p>'],
-            note="Submissions 1–9 were chosen with shuffled CV, 10–14 with time-ordered CV.",
+            note="Historical submissions only. The revised pipeline has no public score yet.",
         ),
     ]

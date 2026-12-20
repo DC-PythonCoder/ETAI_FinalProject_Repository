@@ -5,8 +5,11 @@ Every feature here is computable at the moment of the purchase: it uses the purc
 itself, the labelled training history (only outcomes already fully observed, i.e. purchases
 at least 90 days older) and clientes.csv. No other test row is ever used.
 """
+from datetime import timedelta
+
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 
 # Never allowed as model inputs: identifiers and both targets.
 FORBIDDEN = {"ID", "customer_id", "purchase_date", "repeat_purchase_90d", "spend_next_90d"}
@@ -46,7 +49,11 @@ GROUPS = {
     "calendar": ["month", "weekday", "days_to_month_end"],
 }
 
-HISTORY_FEATURES = ["hist_known_outcomes", "hist_return_rate", "hist_mean_spend_next"]
+HISTORY_FEATURES = {
+    "classification": ["hist_known_outcomes", "hist_return_rate"],
+    "regression": ["hist_known_spends", "hist_mean_spend_next"],
+}
+HISTORY_KEYS = ["customer_id", "purchase_date"]
 CLIENTES_NUMERIC = ["customer_since_year"]
 CLIENTES_CATEGORICAL = ["commercial_region"]
 
@@ -60,51 +67,52 @@ def add_engineered_features(df: pd.DataFrame, groups: list) -> pd.DataFrame:
     return out
 
 
-def add_history_features(df: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
+class CustomerHistory(TransformerMixin, BaseEstimator):
+    """Learn a lookup from this fold's X and y only, including in inner Optuna splits.
+
+    A classifier sees only repeat labels. A regressor is fitted on returners with
+    observed spend, so its counts refer only to those purchases. The lookup never
+    changes during prediction. Training rows also obey the 90-day maturity rule.
     """
-    Customer's own track record, from labelled purchases whose 90-day outcome was already
-    known at the time of the current purchase (history date <= current date - 90 days):
-    - hist_known_outcomes: how many such purchases;
-    - hist_return_rate:    share of them followed by a repeat purchase;
-    - hist_mean_spend_next: mean 90-day spend after them, when the customer returned.
-    `history` is the cleaned labelled training data; for a training row this never includes
-    the row itself or anything after it.
-    """
-    h = history[["customer_id", "purchase_date", "repeat_purchase_90d", "spend_next_90d"]].dropna(
-        subset=["customer_id", "purchase_date", "repeat_purchase_90d"]).sort_values("purchase_date", kind="stable")
-    spend_known = h["spend_next_90d"].notna() & h["repeat_purchase_90d"].eq(1)
-    h = h.assign(
-        _n=1.0,
-        _ret=h["repeat_purchase_90d"].astype(float),
-        _spend=h["spend_next_90d"].where(spend_known, 0.0),
-        _nspend=spend_known.astype(float),
-    )
-    cum = h.groupby("customer_id")[["_n", "_ret", "_spend", "_nspend"]].cumsum()
-    cum[["customer_id", "_key"]] = h[["customer_id", "purchase_date"]].to_numpy()
-    cum["_key"] = pd.to_datetime(cum["_key"])
-    cum["customer_id"] = cum["customer_id"].astype("int64")
-    cum = cum.sort_values("_key", kind="stable")
+    def __init__(self, task, horizon_days=HORIZON_DAYS):
+        self.task = task
+        self.horizon_days = horizon_days
 
-    out = df.copy()
-    customer = pd.to_numeric(out.get("customer_id", pd.Series(np.nan, index=out.index)), errors="coerce")
-    query = pd.DataFrame({"_row": np.arange(len(out)),
-                          "customer_id": customer.fillna(-1).astype("int64").to_numpy(),
-                          "_key": (out["purchase_date"] - pd.Timedelta(days=HORIZON_DAYS)).to_numpy()})
-    valid = query["_key"].notna()
-    matched = pd.merge_asof(query[valid].sort_values("_key"), cum, on="_key", by="customer_id",
-                            direction="backward", allow_exact_matches=True).set_index("_row")
+    @staticmethod
+    def _keys(X):
+        return pd.DataFrame({
+            "customer": pd.to_numeric(X["customer_id"], errors="coerce").astype("Int64"),
+            "date": pd.to_datetime(X["purchase_date"]).astype("datetime64[ns]"),
+        }).reset_index(drop=True)
 
-    n = pd.Series(0.0, index=query["_row"])
-    n.loc[matched.index] = matched["_n"].fillna(0.0)
-    ret = pd.Series(np.nan, index=query["_row"])
-    ret.loc[matched.index] = matched["_ret"]
-    spend = pd.Series(np.nan, index=query["_row"])
-    spend.loc[matched.index] = _ratio(matched["_spend"], matched["_nspend"])
+    def fit(self, X, y):
+        rows = self._keys(X).assign(outcome=np.asarray(y, dtype=float)).dropna()
+        rows["customer"] = rows["customer"].astype("int64")
+        rows = rows.sort_values("date", kind="stable")
+        groups = rows.groupby("customer")["outcome"]
+        rows["count"] = groups.cumcount() + 1
+        rows["average"] = groups.cumsum() / rows["count"]
+        self.history_ = rows[["customer", "date", "count", "average"]].reset_index(drop=True)
+        self.feature_names_in_ = np.asarray(X.columns, dtype=object)
+        self.n_features_in_ = X.shape[1]
+        return self
 
-    out["hist_known_outcomes"] = n.to_numpy()
-    out["hist_return_rate"] = _ratio(ret, n.where(n > 0)).to_numpy()
-    out["hist_mean_spend_next"] = spend.to_numpy()
-    return out
+    def transform(self, X):
+        query = self._keys(X)
+        query["date"] -= timedelta(days=self.horizon_days)
+        valid = query.dropna().reset_index().sort_values("date")
+        valid["customer"] = valid["customer"].astype("int64")
+        past = pd.merge_asof(valid, self.history_, by="customer", on="date",
+                             direction="backward").set_index("index").reindex(query.index)
+        out = X.drop(columns=HISTORY_KEYS)
+        count, average = HISTORY_FEATURES[self.task]
+        out[count] = past["count"].fillna(0).to_numpy(dtype=float)
+        out[average] = past["average"].to_numpy()
+        return out
+
+    def get_feature_names_out(self, input_features=None):
+        names = [c for c in self.feature_names_in_ if c not in HISTORY_KEYS]
+        return np.asarray(names + HISTORY_FEATURES[self.task], dtype=object)
 
 
 def add_clientes_features(df: pd.DataFrame, clientes: pd.DataFrame) -> pd.DataFrame:
@@ -113,19 +121,17 @@ def add_clientes_features(df: pd.DataFrame, clientes: pd.DataFrame) -> pd.DataFr
     return df.merge(clientes[cols].drop_duplicates("customer_id"), on="customer_id", how="left")
 
 
-def build_features(df: pd.DataFrame, features_config: dict, history: pd.DataFrame = None,
+def build_features(df: pd.DataFrame, features_config: dict,
                    clientes: pd.DataFrame = None) -> pd.DataFrame:
     """All feature engineering switched on in config.yaml's `features` section."""
     features_config = features_config or {}
     out = add_engineered_features(df, features_config.get("engineered", []))
-    if features_config.get("customer_history", False):
-        out = add_history_features(out, history)
     if features_config.get("clientes", False):
         out = add_clientes_features(out, clientes)
     return out
 
 
-def extend_preprocessing_config(preprocessing_config: dict, features_config: dict) -> dict:
+def extend_preprocessing_config(preprocessing_config: dict, features_config: dict, task: str) -> dict:
     """The preprocessing config with the engineered columns added to the feature lists."""
     features_config = features_config or {}
     prep = dict(preprocessing_config)
@@ -133,8 +139,8 @@ def extend_preprocessing_config(preprocessing_config: dict, features_config: dic
     categorical = list(prep["categorical_features"])
     for group in features_config.get("engineered", []):
         numeric += GROUPS[group]
-    if features_config.get("customer_history", False):
-        numeric += HISTORY_FEATURES
+    prep["history_columns"] = HISTORY_FEATURES[task] if features_config.get("customer_history") else []
+    numeric += prep["history_columns"]
     if features_config.get("clientes", False):
         numeric += CLIENTES_NUMERIC
         categorical += CLIENTES_CATEGORICAL
@@ -174,6 +180,10 @@ def split_features_target(df: pd.DataFrame, data_config: dict, preprocessing_con
         raise ValueError("Identifiers or targets cannot be model features.")
     if len(cols) != len(set(cols)):
         raise ValueError("Duplicate feature in preprocessing configuration.")
+    # Keys reach only CustomerHistory, which strips them before preprocessing.
+    history = preprocessing_config.get("history_columns", [])
+    if history:
+        cols = [c for c in cols if c not in history] + HISTORY_KEYS
     missing = [c for c in cols if c not in out.columns]
     if missing:
         raise ValueError(f"Missing modelling columns: {missing}")

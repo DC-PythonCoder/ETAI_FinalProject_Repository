@@ -77,6 +77,8 @@ svg .pt.on { stroke: var(--ink); stroke-width: 3; }
   border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
 .ex-pager button:disabled { opacity: .35; cursor: default; }
 .ex-info { color: var(--muted); font-size: 15px; }
+#explain .visuals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1000px) { #explain .visuals { grid-template-columns: 1fr; } }
 @media (max-width: 1000px) { .visuals { flex-direction: column; } .ex-search { min-width: 0; width: 100%; } }
 """
 

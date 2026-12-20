@@ -1,0 +1,13 @@
+{
+  "purchase_date": "2026-08-22",
+  "customer_id": 99000001,
+  "prior_purchase_count": 0,
+  "Total a Pagar": 120.0,
+  "Total Bruto": 100.0,
+  "Total Liquido": 100.0,
+  "Total Imp_": 20.0,
+  "Total Desc_ Global": 0.0,
+  "Total Desc_ Linha": 0.0,
+  "N_ Detalhes": 2,
+  "invoice_count_current_purchase": 1
+}

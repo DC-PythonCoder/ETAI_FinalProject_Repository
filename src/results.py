@@ -3,6 +3,12 @@ Saving every training run to disk: one row in a scoreboard CSV and a full text r
 `results/<task>/run_<timestamp>.txt`, so runs can be compared after changing config.yaml.
 """
 import os
+from contextlib import contextmanager
+import platform
+import warnings
+import joblib
+from sklearn.exceptions import InconsistentVersionWarning
+import sklearn
 
 import pandas as pd
 
@@ -38,9 +44,18 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
     tuning = config.get("tuning", {})
     tuning_line = (f"Optuna, {tuning['n_trials']} trials x {tuning['n_splits']} inner folds, nested CV, "
                    f"random_state={tuning['random_state']}" if tuning.get("enabled") else "off")
+    model = config["model"]
+    selection = config.get("feature_selection")
+    if model["type"] == "soft_voting":
+        selection = {member["name"]: member.get("feature_selection", "all")
+                     for member in model["members"]}
     header = (
         f"Run: {run}\n"
         f"Task: {config['task']}\n"
+        f"Runtime: Python {platform.python_version()}, scikit-learn {sklearn.__version__}\n"
+        f"History: task-specific, fitted inside each fold\n"
+        f"Configured feature selection before tuning: {selection}\n"
+        f"Imputation: {config['preprocessing'].get('imputation')}\n"
         f"Model: {config['model']['type']}  params={config['model'].get('params')}\n"
         f"Preprocessing: encoder={config['preprocessing']['encoder']}  "
         f"scaler={config['preprocessing']['scaler']}\n"
@@ -55,3 +70,46 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(header + report_text)
     return path
+
+
+@contextmanager
+def fit_diagnostics():
+    """Report each recurring fold diagnostic once, keeping unexpected warnings visible."""
+    families = ("Features ", "invalid value encountered in divide", "All-NaN slice encountered",
+                "Found n_features_to_select=", "k=", "[IterativeImputer] Early stopping")
+    counts = {}
+    with warnings.catch_warnings():
+        show = warnings.showwarning
+
+        def report(message, category, filename, lineno, file=None, line=None):
+            prefix = next((p for p in families if str(message).startswith(p)), None)
+            if prefix:
+                counts[prefix] = counts.get(prefix, 0) + 1
+                if counts[prefix] > 1:
+                    return
+            show(message, category, filename, lineno, file, line)
+
+        warnings.showwarning = report
+        yield
+    if counts:
+        print("Fold diagnostics (first example shown above):")
+        for key, count in counts.items():
+            print(f"  {key}... {count} occurrences")
+
+
+def load_artifact(config):
+    """Fail before scoring if a local model was saved with an incompatible sklearn."""
+    path = config["output"]["model_path"]
+    task = config["task"]
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", InconsistentVersionWarning)
+            artifact = joblib.load(path)
+    except (InconsistentVersionWarning, FileNotFoundError) as error:
+        raise RuntimeError(
+            f"Missing or incompatible model at {path}. Install requirements.txt "
+            f"and run python main_{task}.py with the same configuration."
+        ) from error
+    if artifact.get("sklearn_version") != sklearn.__version__:
+        raise RuntimeError(f"Model at {path} needs retraining with python main_{task}.py")
+    return artifact
