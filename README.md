@@ -1,5 +1,7 @@
 # ETAI 2026/27 · Everything & Then Some
 
+**Github link: https://github.com/DC-PythonCoder/ETAI_FinalProject_Repository**
+
 ## Introduction
 
 Everything & Then Some is a wholesaler whose customers buy at different intervals. At each purchase, the commercial team wants to know **whether the customer will buy again within 90 days** and **how much they will spend over those 90 days**. These forecasts help prioritise retention and win-back campaigns.
@@ -7,6 +9,8 @@ Everything & Then Some is a wholesaler whose customers buy at different interval
 Each row represents one purchase. After cleaning, 6,469 purchases train the classifier and 3,425 purchases with a return and known spend train the regressor.
 
 The classifier averages return probabilities from random forest, logistic regression and XGBoost. A second random forest estimates spend in euros conditional on returning. Batch predictions include spend only for predicted returners.
+
+**The pipeline is already fully pre-run and so you do not need to run it again fully unless you want to.**
 
 ## Run Pipeline
 
