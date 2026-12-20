@@ -1,0 +1,130 @@
+Run: 20261220_190736
+Task: classification
+Runtime: Python 3.14.3, scikit-learn 1.9.1
+History: task-specific, fitted inside each fold
+Configured feature selection before tuning: {'rf': {'enabled': True, 'method': 'kbest', 'k': 71}, 'lr': {'enabled': True, 'method': 'rfe', 'k': 60, 'step': 0.1}, 'xgb': 'all'}
+Imputation: {'numeric_strategy': 'median', 'categorical_strategy': 'most_frequent'}
+Model: soft_voting  params=None
+Preprocessing: encoder=onehot  scaler=robust
+CV: 5 folds, fold_history_gap90
+Metrics: ['accuracy', 'balanced_accuracy', 'precision', 'recall', 'f1', 'fbeta_2', 'roc_auc', 'average_precision']
+Selection metric: f1
+Tuning: Optuna, 30 trials x 3 inner folds, nested CV, random_state=42
+Internal holdout: latest 20% of purchases, gap_days=90 (evaluated after model selection)
+============================================================
+
+Hyperparameters from config.yaml: None
+
+Cross-validation (5 fold_history_gap90 folds, selection metric: f1)
+
+ fold  train  validation    gap  accuracy  balanced_accuracy  precision  recall    f1  fbeta_2  roc_auc  average_precision
+    1  0.774       0.775 -0.000     0.725              0.709      0.755   0.795 0.775    0.787    0.790              0.846
+    2  0.776       0.745  0.031     0.704              0.695      0.697   0.799 0.745    0.776    0.796              0.840
+    3  0.770       0.718  0.053     0.692              0.695      0.765   0.676 0.718    0.692    0.770              0.841
+    4  0.761       0.747  0.014     0.742              0.746      0.804   0.698 0.747    0.717    0.814              0.856
+    5  0.763       0.723  0.040     0.718              0.718      0.718   0.728 0.723    0.726    0.796              0.826
+
+                   mean   std
+accuracy          0.716 0.019
+balanced_accuracy 0.713 0.021
+precision         0.748 0.041
+recall            0.739 0.056
+f1                0.741 0.023
+fbeta_2           0.740 0.040
+roc_auc           0.793 0.016
+average_precision 0.842 0.011
+
+f1: train-validation gap mean = +0.027
+
+No-model floor (dummy, same folds): f1 = 0.712
+
+Nested cross-validation (the tuning procedure, estimated honestly) (5 fold_history_gap90 folds, selection metric: f1)
+
+ fold  train  validation   gap  accuracy  balanced_accuracy  precision  recall    f1  fbeta_2  roc_auc  average_precision  inner_best  rf__select__k  lr__select__n_features_to_select  rf__model__max_depth  rf__model__min_samples_leaf  lr__model__C  xgb__model__n_estimators  xgb__model__learning_rate  xgb__model__max_depth  xgb__model__min_child_weight
+    1  0.805       0.768 0.037     0.719              0.704      0.753   0.785 0.768    0.778    0.785              0.844       0.607             59                                43                    12                           40         0.082                       328                      0.013                      5                         3.582
+    2  0.768       0.752 0.017     0.713              0.705      0.708   0.801 0.752    0.781    0.794              0.837       0.731             59                               113                     6                            7         0.012                       193                      0.013                      4                         7.498
+    3  0.747       0.734 0.013     0.706              0.707      0.772   0.699 0.734    0.712    0.773              0.843       0.752             50                                53                     6                           46         2.520                       189                      0.018                      2                        20.805
+    4  0.783       0.749 0.034     0.732              0.732      0.767   0.733 0.749    0.740    0.809              0.853       0.754             70                                40                    23                           14         0.089                       105                      0.014                      6                         3.346
+    5  0.748       0.726 0.022     0.720              0.720      0.719   0.733 0.726    0.730    0.796              0.825       0.752            112                                23                    29                           40         0.077                       125                      0.016                      3                        12.296
+
+                   mean   std
+accuracy          0.718 0.010
+balanced_accuracy 0.714 0.012
+precision         0.744 0.029
+recall            0.750 0.042
+f1                0.746 0.017
+fbeta_2           0.748 0.030
+roc_auc           0.791 0.013
+average_precision 0.840 0.010
+
+f1: train-validation gap mean = +0.024
+
+Tuning on the whole development set (30 Optuna trials, metric: f1)
+Best hyperparameters: {'rf__select__k': 82, 'lr__select__n_features_to_select': 118, 'rf__model__max_depth': 29, 'rf__model__min_samples_leaf': 63, 'lr__model__C': 0.019040534755805118, 'xgb__model__n_estimators': 109, 'xgb__model__learning_rate': 0.012724127948746151, 'xgb__model__max_depth': 5, 'xgb__model__min_child_weight': 4.921692389263359}
+Best mean CV score:   0.742  (the maximum over all trials -- optimistic)
+
+Top 5 trials:
+ trial  mean f1  lr__model__C  lr__select__n_features_to_select  rf__model__max_depth  rf__model__min_samples_leaf  rf__select__k  xgb__model__learning_rate  xgb__model__max_depth  xgb__model__min_child_weight  xgb__model__n_estimators   std
+    29    0.742         0.019                               118                    29                           63             82                      0.013                      5                         4.922                       109 0.007
+    22    0.742         0.030                               111                    28                           52             82                      0.011                      6                         3.329                       152 0.006
+    25    0.740         0.014                               105                    28                           64             63                      0.012                      6                         6.291                       154 0.006
+    11    0.740         0.055                                87                    25                           36             40                      0.013                      5                         5.678                       125 0.009
+    28    0.740         0.011                               115                    25                           52             76                      0.011                      6                         7.061                       121 0.009
+
+Optimism check (nested CV):
+  tuning score inside the outer folds (inner_best) mean = 0.719
+  honest score on the outer folds (validation)     mean = 0.746
+  optimism = -0.027   -> report the honest one
+
+Threshold optimisation on development out-of-fold probabilities:
+Best threshold: 0.44
+F1 at this threshold: 0.751
+
+
+Out-of-fold predictions (final hyperparameters):
+Classification evaluation (4185 rows, threshold 0.44):
+
+        predicted 0  predicted 1
+true 0          993          877
+true 1          396         1919
+
+              precision    recall  f1-score   support
+
+         0.0       0.71      0.53      0.61      1870
+         1.0       0.69      0.83      0.75      2315
+
+    accuracy                           0.70      4185
+   macro avg       0.70      0.68      0.68      4185
+weighted avg       0.70      0.70      0.69      4185
+
+
+Internal chronological holdout:
+Classification evaluation (1298 rows, threshold 0.44):
+
+        predicted 0  predicted 1
+true 0          298          217
+true 1          134          649
+
+              precision    recall  f1-score   support
+
+         0.0       0.69      0.58      0.63       515
+         1.0       0.75      0.83      0.79       783
+
+    accuracy                           0.73      1298
+   macro avg       0.72      0.70      0.71      1298
+weighted avg       0.73      0.73      0.72      1298
+
+
+Ensemble members:
+  rf: RandomForestClassifier, SelectKBest keeps 82 of 179 inputs: numeric__Total a Pagar, numeric__Total Bruto, numeric__Total Liquido, numeric__Total Imp_, numeric__Total Desc_ Linha, numeric__Custo, numeric__invoice_count_current_purchase, numeric__days_since_previous_purchase, numeric__customer_tenure_days, numeric__prior_purchase_count, numeric__prior_total_spend, numeric__prior_mean_purchase_value, numeric__prior_std_purchase_value, numeric__prior_min_purchase_value, numeric__prior_max_purchase_value, numeric__prior_mean_gap_days, numeric__prior_std_gap_days, numeric__purchase_count_30d, numeric__spend_30d, numeric__purchase_count_90d, numeric__spend_90d, numeric__purchase_count_180d, numeric__spend_180d, numeric__purchase_count_365d, numeric__spend_365d, numeric__purchase_rate_per_year, numeric__is_first_purchase, numeric__count_trend_90d, numeric__discount_share, numeric__margin_share, numeric__weekday, numeric__hist_known_outcomes, numeric__hist_return_rate, numeric__customer_since_year, categorical__payment_type_Maybe Tomorrow Payment 10, categorical__payment_type_Maybe Tomorrow Payment 7, categorical__payment_type_Maybe Tomorrow Payment 8, categorical__payment_type_Maybe Tomorrow Payment 9, categorical__salesperson_VLOOKUP Master 1, categorical__salesperson_VLOOKUP Master 4, categorical__salesperson_VLOOKUP Master 6, categorical__salesperson_VLOOKUP Master 9, categorical__commercial_zone_Decorative Dashboard Zone 2, categorical__commercial_zone_Decorative Dashboard Zone 3, categorical__commercial_zone_Decorative Dashboard Zone 4, categorical__transport_method_Maybe Tomorrow Delivery 11, categorical__transport_method_Maybe Tomorrow Delivery 18, categorical__transport_method_Maybe Tomorrow Delivery 22, categorical__transport_method_Maybe Tomorrow Delivery 33, categorical__transport_method_Maybe Tomorrow Delivery 35, categorical__transport_method_Maybe Tomorrow Delivery 39, categorical__transport_method_Maybe Tomorrow Delivery 41, categorical__transport_method_Maybe Tomorrow Delivery 42, categorical__transport_method_Maybe Tomorrow Delivery 45, categorical__transport_method_Maybe Tomorrow Delivery 48, categorical__transport_method_Maybe Tomorrow Delivery 51, categorical__transport_method_Maybe Tomorrow Delivery 53, categorical__transport_method_Maybe Tomorrow Delivery 56, categorical__transport_method_Maybe Tomorrow Delivery 59, categorical__transport_method_Maybe Tomorrow Delivery 68, categorical__transport_method_Maybe Tomorrow Delivery 69, categorical__transport_method_Maybe Tomorrow Delivery 72, categorical__transport_method_Maybe Tomorrow Delivery 73, categorical__transport_method_Maybe Tomorrow Delivery 77, categorical__warehouse_Final Excel Warehouse 1, categorical__warehouse_Final Excel Warehouse 3, categorical__document_series_Ctrl Z Series 2, categorical__commercial_region_Region RG12: We Will See Later, categorical__commercial_region_Region RG17: We Will See Later, categorical__commercial_region_Region RG19: We Will See Later, categorical__commercial_region_Region RG21: We Will See Later, categorical__commercial_region_Region RG23: We Will See Later, categorical__commercial_region_Region RG24: We Will See Later, categorical__commercial_region_Region RG28: We Will See Later, categorical__commercial_region_Region RG29: We Will See Later, categorical__commercial_region_Region RG32: We Will See Later, categorical__commercial_region_Region RG35: We Will See Later, categorical__commercial_region_Region RG36: We Will See Later, indicators__days_since_previous_purchase_was_missing, indicators__prior_mean_purchase_value_was_missing, indicators__prior_mean_gap_days_was_missing, indicators__prior_std_gap_days_was_missing
+  lr: LogisticRegression, RFE keeps 118 of 179 inputs: numeric__Total Bruto, numeric__Total Imp_, numeric__Custo, numeric__N_ Detalhes, numeric__invoice_count_current_purchase, numeric__customer_tenure_days, numeric__prior_purchase_count, numeric__prior_total_spend, numeric__prior_mean_purchase_value, numeric__prior_std_purchase_value, numeric__prior_max_purchase_value, numeric__prior_std_gap_days, numeric__purchase_count_30d, numeric__purchase_count_90d, numeric__purchase_count_180d, numeric__purchase_count_365d, numeric__spend_365d, numeric__is_first_purchase, numeric__count_trend_90d, numeric__discount_share, numeric__margin_share, numeric__weekday, numeric__hist_return_rate, numeric__customer_since_year, categorical__payment_type_Maybe Tomorrow Payment 10, categorical__payment_type_Maybe Tomorrow Payment 11, categorical__payment_type_Maybe Tomorrow Payment 12, categorical__payment_type_Maybe Tomorrow Payment 3, categorical__payment_type_Maybe Tomorrow Payment 7, categorical__payment_type_Maybe Tomorrow Payment 8, categorical__payment_type_Maybe Tomorrow Payment 9, categorical__salesperson_VLOOKUP Master 1, categorical__salesperson_VLOOKUP Master 2, categorical__salesperson_VLOOKUP Master 3, categorical__salesperson_VLOOKUP Master 4, categorical__salesperson_VLOOKUP Master 6, categorical__salesperson_VLOOKUP Master 7, categorical__salesperson_VLOOKUP Master 8, categorical__salesperson_VLOOKUP Master 9, categorical__commercial_zone_Decorative Dashboard Zone 2, categorical__commercial_zone_Decorative Dashboard Zone 3, categorical__commercial_zone_Decorative Dashboard Zone 4, categorical__transport_method_Maybe Tomorrow Delivery 10, categorical__transport_method_Maybe Tomorrow Delivery 11, categorical__transport_method_Maybe Tomorrow Delivery 16, categorical__transport_method_Maybe Tomorrow Delivery 17, categorical__transport_method_Maybe Tomorrow Delivery 18, categorical__transport_method_Maybe Tomorrow Delivery 2, categorical__transport_method_Maybe Tomorrow Delivery 20, categorical__transport_method_Maybe Tomorrow Delivery 22, categorical__transport_method_Maybe Tomorrow Delivery 23, categorical__transport_method_Maybe Tomorrow Delivery 24, categorical__transport_method_Maybe Tomorrow Delivery 25, categorical__transport_method_Maybe Tomorrow Delivery 26, categorical__transport_method_Maybe Tomorrow Delivery 27, categorical__transport_method_Maybe Tomorrow Delivery 28, categorical__transport_method_Maybe Tomorrow Delivery 29, categorical__transport_method_Maybe Tomorrow Delivery 3, categorical__transport_method_Maybe Tomorrow Delivery 30, categorical__transport_method_Maybe Tomorrow Delivery 31, categorical__transport_method_Maybe Tomorrow Delivery 32, categorical__transport_method_Maybe Tomorrow Delivery 33, categorical__transport_method_Maybe Tomorrow Delivery 34, categorical__transport_method_Maybe Tomorrow Delivery 35, categorical__transport_method_Maybe Tomorrow Delivery 36, categorical__transport_method_Maybe Tomorrow Delivery 39, categorical__transport_method_Maybe Tomorrow Delivery 41, categorical__transport_method_Maybe Tomorrow Delivery 42, categorical__transport_method_Maybe Tomorrow Delivery 45, categorical__transport_method_Maybe Tomorrow Delivery 46, categorical__transport_method_Maybe Tomorrow Delivery 48, categorical__transport_method_Maybe Tomorrow Delivery 49, categorical__transport_method_Maybe Tomorrow Delivery 50, categorical__transport_method_Maybe Tomorrow Delivery 51, categorical__transport_method_Maybe Tomorrow Delivery 53, categorical__transport_method_Maybe Tomorrow Delivery 56, categorical__transport_method_Maybe Tomorrow Delivery 59, categorical__transport_method_Maybe Tomorrow Delivery 61, categorical__transport_method_Maybe Tomorrow Delivery 62, categorical__transport_method_Maybe Tomorrow Delivery 63, categorical__transport_method_Maybe Tomorrow Delivery 64, categorical__transport_method_Maybe Tomorrow Delivery 67, categorical__transport_method_Maybe Tomorrow Delivery 68, categorical__transport_method_Maybe Tomorrow Delivery 69, categorical__transport_method_Maybe Tomorrow Delivery 7, categorical__transport_method_Maybe Tomorrow Delivery 71, categorical__transport_method_Maybe Tomorrow Delivery 75, categorical__transport_method_Maybe Tomorrow Delivery 76, categorical__transport_method_Maybe Tomorrow Delivery 77, categorical__transport_method_Maybe Tomorrow Delivery 78, categorical__transport_method_Maybe Tomorrow Delivery 80, categorical__transport_method_Maybe Tomorrow Delivery 83, categorical__transport_method_Maybe Tomorrow Delivery 9, categorical__warehouse_Final Excel Warehouse 1, categorical__warehouse_Final Excel Warehouse 3, categorical__document_series_Ctrl Z Series 3, categorical__commercial_region_Region RG12: We Will See Later, categorical__commercial_region_Region RG16: We Will See Later, categorical__commercial_region_Region RG17: We Will See Later, categorical__commercial_region_Region RG18: We Will See Later, categorical__commercial_region_Region RG19: We Will See Later, categorical__commercial_region_Region RG20: We Will See Later, categorical__commercial_region_Region RG21: We Will See Later, categorical__commercial_region_Region RG22: We Will See Later, categorical__commercial_region_Region RG23: We Will See Later, categorical__commercial_region_Region RG24: We Will See Later, categorical__commercial_region_Region RG25: We Will See Later, categorical__commercial_region_Region RG26: We Will See Later, categorical__commercial_region_Region RG27: We Will See Later, categorical__commercial_region_Region RG32: We Will See Later, categorical__commercial_region_Region RG34: We Will See Later, categorical__commercial_region_Region RG35: We Will See Later, categorical__commercial_region_Region RG36: We Will See Later, categorical__commercial_region_Region RG3: We Will See Later, categorical__commercial_region_Region RG7: We Will See Later, indicators__prior_mean_purchase_value_was_missing, indicators__prior_std_gap_days_was_missing, indicators__transport_method_was_missing
+  xgb: XGBClassifier, all inputs
+
+Scoreboard:
+            run       model  tuned encoder scaler fs_method    fs_k    f1   std  untuned  floor
+20261220_190736 soft_voting   True  onehot robust   members members 0.746 0.017    0.741  0.712
+20261220_143214 soft_voting   True  onehot robust   members members 0.744 0.017    0.743  0.712
+
+Deployment threshold, F1-optimal on out-of-fold probabilities of a chronological CV over all 6469 labelled purchases: 0.45 (F1 0.762)
+
+Final classifier fitted on all 6469 valid labelled purchases.

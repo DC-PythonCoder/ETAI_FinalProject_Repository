@@ -25,6 +25,13 @@ python -m venv venv
 
 If activation is blocked, use `.\venv\Scripts\python.exe` in place of `python` below.
 
+**Windows Git Bash**
+
+```bash
+python -m venv venv
+source venv/Scripts/activate
+```
+
 **macOS**
 
 ```bash
@@ -37,6 +44,7 @@ If XGBoost cannot find `libomp.dylib`, run `brew install libomp`.
 **Install dependencies on either platform**
 
 ```bash
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip check
 ```
@@ -52,7 +60,9 @@ python main_regression.py                 # Train on actual returners with known
 python main_regression.py --predict       # Score customers flagged by the classifier
 ```
 
-The upload candidate is [kaggle_submissions/kaggle_submission.csv](kaggle_submissions/kaggle_submission.csv). Both prediction commands overwrite current outputs. For experiments, copy `config.yaml`, choose separate output paths and pass `--config path/to/config.yaml` to each script. Point regression at the matching classification CSV.
+The classifier writes [kaggle_submissions/kaggle_submission.csv](kaggle_submissions/kaggle_submission.csv). Both prediction commands overwrite current outputs. After changing the classifier, rerun both prediction commands in order so the spend forecasts cover the same predicted returners.
+
+For separate experiments, copy `config.yaml`, set distinct output paths and pass `--config path/to/config.yaml` to each script. Point regression at the matching classification CSV.
 
 ### 3. Test one purchase
 
@@ -69,16 +79,16 @@ The client prints the return probability, threshold, decision, spend if the cust
 
 ### 4. Refresh the analysis and dashboard
 
-Run `python -m notebook`. Select the project environment, run all cells in notebooks **01–05 in order** and save each notebook with its outputs. Notebooks 02–03 export comparison tables. Notebooks 04–05 provide plots and customer segments.
-
-In a second activated terminal, rebuild and test the project.
+After both prediction commands, refresh the explanations and customer segments, then rebuild the dashboard and run the tests.
 
 ```bash
+python -m nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 notebooks/04_explainability.ipynb
+python -m nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 notebooks/05_open_ended.ipynb
 python dashboard/build_dashboard.py
 python -m unittest discover
 ```
 
-Open `dashboard/index.html`. The build checks that plots and predictions match the latest runs.
+Open [dashboard/index.html](dashboard/index.html). The build checks that plots, predictions and segments match the latest runs. To reproduce the full analysis, launch `python -m notebook`, select the project environment and run notebooks **01–05 in order**, saving each with its outputs. Althought notebooks 1-3 are not necessary to be rerun to update the dashboard.
 
 ## Current Results
 
@@ -86,12 +96,36 @@ Open `dashboard/index.html`. The build checks that plots and predictions match t
 
 | Task | Nested validation, fold means | Latest period |
 |---|---|---|
-| Repeat purchase | F1 0.744, ROC-AUC 0.791 | F1 0.778 at threshold 0.45 |
-| Spend on actual returners | RMSE €1,897, MAE €1,226 | RMSE €2,512, MAE €1,257, R² 0.408 |
+| [Repeat purchase · soft voting](results/classification/run_20261220_190736.txt) | F1 0.746, ROC-AUC 0.791 | F1 0.787 at threshold 0.44 |
+| [Spend on actual returners · random forest](results/regression/run_20261220_192222.txt) | RMSE €1,897, MAE €1,226 | RMSE €2,512, MAE €1,257, R² 0.408 |
+
+After refitting on all labelled purchases, the ensemble used a **0.45 deployment threshold**. It predicted a return for **717 of 986** test purchases. The regressor produced spend forecasts for those 717 purchases.
 
 Compared with the original rerun, mean validation RMSE fell from €1,990 to €1,897 while latest-period RMSE rose from €2,489 to €2,512.
 
-The best recorded Kaggle submission is **0.80303 public F1**.
+## Kaggle Submission History
+
+Group01 selected [submission #14](kaggle_submissions/kaggle_submission.csv) for [Kaggle final scoring](https://www.kaggle.com/competitions/customer-repurchase-prediction/submissions). It scored **0.80303 public F1**.
+
+| # | Date (2026) | Model or change | Threshold | Public F1 |
+|---:|:---|:---|---:|---:|
+| 1 | 24 Nov | XGBoost | — | 0.79342 |
+| 2 | 9 Dec | Logistic regression | — | 0.78239 |
+| 3 | 9 Dec | Naive Bayes | — | 0.68902 |
+| 4 | 9 Dec | Decision tree | — | 0.75500 |
+| 5 | 9 Dec | Random forest | — | 0.79411 |
+| 6 | 9 Dec | Oblique random forest | — | 0.78260 |
+| 7 | 9 Dec | AdaBoost | — | 0.78422 |
+| 8 | 9 Dec | Histogram gradient boosting | — | 0.78604 |
+| 9 | 9 Dec | Gradient boosting | — | 0.79396 |
+| 10 | 14 Dec | Baseline predicting every customer returns | — | 0.76409 |
+| 11 | 14 Dec | Random forest with balanced class weights | 0.47 | 0.78048 |
+| 12 | 14 Dec | Random forest without class weights | 0.43 | 0.79807 |
+| 13 | 14 Dec | Random forest + logistic regression + XGBoost | 0.44 | 0.79197 |
+| 14 | 16 Dec | Final soft voting ensemble · ANOVA for random forest, RFE for logistic regression, all features for XGBoost. With separate feature selection per model | 0.46 | **0.80303** |
+| 15 | 20 Dec | Soft voting ensemble · ANOVA for random forest, RFE for logistic regression, all features for XGBoost | 0.45 | 0.80198 |
+
+Runs 1–9 used shuffled stratified cross-validation. After the baseline in run 10, runs 11–15 used chronological validation with a 90-day gap. A dash means the threshold was unrecorded or inapplicable.
 
 ## Project Structure
 
@@ -102,7 +136,6 @@ Repeated reports and submissions are grouped by filename pattern. Each `__init__
 
 ```text
 README.md                          Project guide and results
-PROGRESS.md                        Delivery status and remaining work
 config.yaml                        Shared settings, models, search spaces and paths
 requirements.txt                   Pinned Python dependencies
 main_classification.py             Classifier training and batch prediction
@@ -213,8 +246,8 @@ docs/superpowers/
 | 20 Dec | Reran the original pipeline, pinned dependencies and repaired inconsistent historical amounts and timing. Restricted history to each fold’s training rows and outcomes known at purchase time. Excluded spend outcomes from classification and separated evaluation and deployment thresholds. |
 | 20 Dec | Compared forest blends and selected Ridge-based recursive elimination for spend. Refreshed all notebooks, verified SHAP values, added dashboard consistency checks and passed 51 tests. A clean Windows rerun reproduced the Kaggle and regression CSVs byte for byte. |
 
-### Final steps · Planned
+### Final verification · 20 December 2026
 
-1. **Compare** all major classifiers and regressors once more on the same chronological folds. Select the final models and freeze their configuration.
-2. **Review** the complete workflow from a clean checkout. Refresh predictions, notebooks and dashboard, run tests.
-3. **Deliver** the matching Kaggle submission, GitHub link and `GroupXX_ETAI_2627.zip` by **22 December 2026 at 18:00**.
+1. Trained the soft voting classifier and random forest regressor from `config.yaml`, regenerated both prediction files and performed submission #15.
+2. Reran notebook 04 for SHAP and LIME explanations and notebook 05 for commercial analysis and customer segments. Rebuilt and reviewed the offline dashboard.
+3. Passed the unit test suite and verified the client with both `purchase.json` (existing customer) and `purchase_new.json` (new customer).
